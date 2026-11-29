@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.10 (2026-11-29)
+
+### Security
+
+Fixes for the alerts from GitHub's code scanning. They all need a RomM server that sends harmful data; nothing
+changes in how the plugin is used.
+
+- Saves and states downloaded from RomM are only written where they can be this game's saves, the same check a
+  file on this PC passes before it's synced. A save zip can't replace a game file (melonDS keeps saves next to
+  the games) or another game's save, and a file it names is never taken as this game's and uploaded to RomM.
+- Save downloads stop when they wouldn't fit on the disk (512 MB is always left free), like game downloads.
+- RomM's platform folder name must be a plain folder name, and a game found on this PC must be in a platform
+  folder inside Emulation/roms.
+- RomM's game ids must be whole numbers before they're stored or used in a file path (the Steam page's
+  screenshots).
+- Switch updates and DLC that were already in the folder, and weren't downloaded for this game, are never
+  replaced and never counted as the game's own, so Remove leaves them alone.
+- The Steam page's Activity shows achievement badges only from RetroAchievements, over https.
+
 ## 0.5.9 (2026-11-25)
 
 ### Maintenance
