@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config, systems
+from .api import check_free_space
 
 KINDS = ("saves", "states")
 UPLOAD_FIELD = {"saves": "saveFile", "states": "stateFile"}  # the form field RomM's upload expects
@@ -356,7 +357,7 @@ def _sync(client, rom_id, game, direction="both", force=False):
         down = up = 0
         other = []
         if direction in ("both", "pull"):
-            down, other = _pull(client, rom_id, entry, where, main, force, _game_stem(game))
+            down, other = _pull(client, rom_id, entry, where, main, force, game)
         if direction in ("both", "push"):
             up = _push(client, rom_id, entry, where, main, force)
         # A last check that the uploads really landed under this game in RomM: if they didn't,
@@ -442,14 +443,19 @@ def _choose(items, kind, emu, stem):
     return chosen, sorted({i.get("emulator") or "unknown" for i in others})
 
 
-def _pull(client, rom_id, entry, where, main, force=False, stem=None):
+def _pull(client, rom_id, entry, where, main, force=False, game=None):
     """Download RomM's saves and states that are new since the last sync into the game's folders.
     Returns (files written, emulators whose saves RomM has for this game but this PC can't use).
 
     Before anything on this PC is overwritten, its copy is kept on RomM: as "backup-..." when the
     user asked for RomM's copy (force), or as "conflict-..." when both sides changed (then the newer
-    one wins). That way no version of a save is ever lost."""
+    one wins). That way no version of a save is ever lost.
+
+    Only files that can be this game's saves are used (see _pullable): a save from RomM never
+    replaces a game file or another game's save, and a file it names is never claimed (and so
+    uploaded) as this game's."""
     count, other = 0, set()
+    stem = _game_stem(game) if game else None
     for kind in KINDS:
         chosen, left_out = _choose(client.assets(kind, rom_id), kind, entry["emu"], stem)
         other.update(left_out)
@@ -461,6 +467,11 @@ def _pull(client, rom_id, entry, where, main, force=False, stem=None):
             files = _unpack(name, data, kind, main, local_name)
             if files is None:
                 continue  # a single file, but this emulator has no folder of that kind here
+            files = _pullable(entry, where, main, kind, files, game, name)
+            if not files:
+                continue
+            # like a game download: stop before the disk fills (RomM could list any number of saves)
+            check_free_space(where[next(iter(files)).split("/", 1)[0]], sum(len(b) for b in files.values()))
             local = [k for k in files if _usable(_path(where, k))]  # what it would overwrite
             if force:
                 _back_up_local(client, rom_id, entry, kind, name, files, local, where)
@@ -563,12 +574,30 @@ def _settle_conflict(client, rom_id, entry, kind, name, stamp, data, local, wher
     return local_wins
 
 
-def _write_pulled(entry, where, main, kind, files):
-    """Write downloaded files into place and remember them as this game's, with their hashes."""
+def _pullable(entry, where, main, kind, files, game, name):
+    """The files of a download from RomM that may be written on this PC, under the keys they'll have
+    here: a folder this machine doesn't have (the save came from another PC) becomes the emulator's
+    main one. A file already known as this game's is fine; any other must pass _could_be_save, the
+    same check a local file passes before it's taken as this game's save. So RomM can't overwrite a
+    game file (melonDS saves sit next to the games) or another game's save, or have one uploaded."""
+    out = {}
     for key, blob in files.items():
         if key.split("/", 1)[0] not in where and kind in main:
-            # a folder this machine doesn't have (the save came from another PC): use the main one
             key = f"{main[kind]}/{key.split('/', 1)[1]}"
+        path = _path(where, key)
+        if path is None:
+            continue
+        if key not in entry["files"][kind] and (game is None or not _could_be_save(key, path, game)):
+            config.log.warning("Skipped %s from RomM's %s: not a save of this game", key, name)
+            continue
+        out[key] = blob
+    return out
+
+
+def _write_pulled(entry, where, main, kind, files):
+    """Write downloaded files (checked by _pullable) into place and remember them as this game's,
+    with their hashes."""
+    for key, blob in files.items():
         target = _path(where, key)
         if target is None:
             continue

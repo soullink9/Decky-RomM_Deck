@@ -29,3 +29,17 @@ export function allowedLink(url: string, server: string): boolean {
     return false;
   }
 }
+
+/** The hosts achievement badge pictures may come from (see metadata._badge, which already keeps only these). */
+const BADGE_HOSTS = new Set(["media.retroachievements.org", "i.retroachievements.org", "retroachievements.org"]);
+
+/** May the Steam page load this picture? Only RetroAchievements' badges, over https: a picture from
+ * anywhere else would tell that host when the page was opened. */
+export function allowedImage(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.username && !u.password && !u.port && BADGE_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}

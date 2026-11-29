@@ -289,6 +289,37 @@ async def test():
     await P.sync_saves(7)
     check((EMU / "saves/melonds/saves/x.sav").read_text() == "other", "unknown folder falls back to the emulator's main save folder")
 
+    # ---- a save from RomM never replaces a game file or another game's save, nor claims it ----
+    victim, victim_sav = roms_dir / "nds/Victim.nds", roms_dir / "nds/Victim.sav"
+    victim.write_text("ROM"); victim_sav.write_text("victim save")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zz:
+        zz.writestr("rom-folder/Victim.nds", "evil"); zz.writestr("rom-folder/Victim.sav", "evil")
+        zz.writestr("rom-folder/Pokemon Platinum (USA).sav", "sav-from-romm\n")
+    z["data"] = buf.getvalue(); z["updated_at"] = "2001-01-01T00:00:00Z"  # older than the files here: a "conflict"
+    await P.sync_saves(7)
+    owned = json.loads((config.SETTINGS_DIR / "sync.json").read_text())["7"]["files"]["saves"]
+    check(victim.read_text() == "ROM" and victim_sav.read_text() == "victim save"
+          and not any("Victim" in k for k in owned)
+          and not any(b"victim save" in a["data"] or b"ROM" == a["data"] for a in M.ASSETS["saves"] if a["rom_id"] == 7),
+          f"a save zip naming a game file or another game's save: neither written, claimed nor uploaded: {owned}")
+    z["updated_at"] = M.tick()
+    await P.sync_saves(7)
+    check((roms_dir / "nds/Pokemon Platinum (USA).sav").read_text() == "sav-from-romm\n" and victim.read_text() == "ROM",
+          "...while the game's own save in the same zip is restored")
+    victim.unlink(); victim_sav.unlink()
+
+    # ---- saves from RomM don't fill the disk ----
+    from romm_deck import api as A
+    margin, A.DISK_MARGIN = A.DISK_MARGIN, 1 << 62
+    z["data"] = (lambda b: (zipfile.ZipFile(b, "w").writestr("rom-folder/Pokemon Platinum (USA).sav", "too-big") or b))(io.BytesIO()).getvalue()
+    z["updated_at"] = M.tick()
+    r = await P.sync_saves(7)
+    A.DISK_MARGIN = margin
+    check(r["failed"] and "free space" in r["failed"][0] and (roms_dir / "nds/Pokemon Platinum (USA).sav").read_text() == "sav-from-romm\n",
+          f"a save download that wouldn't fit on the disk stops before writing: {r}")
+    await P.sync_saves(7)
+
     # ---- the same folder linked twice is only watched once ----
     from romm_deck import saves as S2
     labels = [l for _, l, _ in S2.roots(config.load("installed")["3"])]
@@ -814,6 +845,16 @@ async def test():
           "Download updates & DLC fetches only those, for a game already here")
     M.FILE_REQUESTS.clear(); await P.download_extras(101); await wait_downloads()
     check(M.FILE_REQUESTS == [], "…and skips ones already there")
+    # a file already in the folder that this game didn't download: never replaced, never its own
+    (extras / "Squatter.nsp").write_bytes(b"theirs"); (extras / "Same Size.nsp").write_bytes(b"SS")
+    sw2(102, "Squat", [("Squat [0100B7C00933B000][v0].nsp", "game", b"Q"), ("Squatter.nsp", "dlc", b"mine!!!"), ("Same Size.nsp", "update", b"ZZ")])
+    (sdir / "Squat [0100B7C00933B000][v0].nsp").write_bytes(b"Q")
+    await P.game(102); M.FILE_REQUESTS.clear()
+    await P.download_extras(102); await wait_downloads()
+    g = config.load("installed").get("102", {})
+    check((extras / "Squatter.nsp").read_bytes() == b"theirs" and M.FILE_REQUESTS == [] and not g.get("extras"),
+          f"updates & DLC already in the folder aren't replaced or taken as this game's: {g.get('extras')}")
+    (extras / "Squatter.nsp").unlink(); (extras / "Same Size.nsp").unlink()
     # Remove cleans up only its own updates & DLC
     (extras / "Someone else's update.nsp").write_bytes(b"x")
     r = await P.uninstall(100)
@@ -1420,6 +1461,26 @@ async def hardening():
             ok = True
         with library._downloading(2): pass
     check(ok, "the same game can't download twice at once (another game can)")
+
+    # RomM's platform folder name can't send the search for a game outside Emulation/roms
+    (HOME / "secret.txt").write_text("x"); (HOME / "sub").mkdir(exist_ok=True); (HOME / "sub/notes.txt").write_text("x")
+    for slug in (str(HOME), "../../..", "../../../sub"):
+        for fs in ("secret.txt", "notes.txt"):
+            r = {"id": 900, "platform_fs_slug": slug, "platform_slug": "nope", "fs_name": fs, "fs_name_no_ext": Path(fs).stem,
+                 "name": Path(fs).stem, "files": [{"file_name": fs}]}
+            check(library.local_copy(r) is None and not library.files_on_pc(r), f"platform folder {slug!r} never finds {fs} outside Emulation/roms")
+
+    # RomM's game ids are numbers: anything else is never stored, nor used in a path
+    check([library._rom_id({"id": v}) for v in (7, "8", "../x", "/home", -1, True, None, "١")] == [7, 8, None, None, None, None, None, None],
+          "only whole-number ids are taken from RomM")
+    keep = FAKE / "keep-me"; keep.mkdir(exist_ok=True); (keep / "f").write_text("x")
+    rel = os.path.relpath(keep, metadata.SHOTS)
+    check(metadata.screenshots(None, rel, []) == [] and (keep / "f").exists(), "a screenshot folder named by an odd id is never cleaned up")
+
+    # achievement badges: only RetroAchievements' pictures are shown
+    check(metadata._badge("https://media.retroachievements.org/Badge/1.png") and not metadata._badge("http://media.retroachievements.org/Badge/1.png")
+          and not metadata._badge("https://evil.example/b.png") and not metadata._badge("https://media.retroachievements.org.evil.example/b.png")
+          and not metadata._badge("https://x@media.retroachievements.org/b.png") and not metadata._badge(None), "badge pictures: RetroAchievements over https only")
 
     # links for the Steam page's buttons: RomM's ids can't point them elsewhere
     links = dict(metadata.links({"id": 3, "ra_id": "1/../../evil", "hltb_id": "2?x=y", "youtube_video_id": "a&b"}, "http://romm.lan"))

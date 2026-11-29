@@ -57,11 +57,11 @@ def relink(client, rom_id, candidates=None):
             for r in client.roms("search", term) if term else []:
                 found[r["id"]] = r
         candidates = found.values()
-    candidates = [r for r in candidates if r["id"] != int(rom_id)]
+    candidates = [r for r in candidates if _rom_id(r) is not None and _rom_id(r) != int(rom_id)]
     pick = _same_game(candidates, old)
     if not pick:
         return None
-    new = str(pick["id"])
+    new = str(_rom_id(pick))
     with config.editing("installed") as games:
         old = games.pop(str(rom_id), old)
         games[new] = {**games.get(new, {}), **old, "name": pick.get("name") or old["name"], "title_id": pick.get("title_id")}
@@ -70,7 +70,18 @@ def relink(client, rom_id, candidates=None):
     config.save("moved", moved)
     saves.move_history(rom_id, new)
     config.log.info("RomM game %s is gone; moved %s to RomM game %s", rom_id, old["name"], new)
-    return pick["id"]
+    return int(new)
+
+
+def _rom_id(rom):
+    """A RomM entry's id as a whole number, or None if it isn't one. Ids end up in file paths
+    (the Steam page's screenshots folder), so only digits are ever taken from RomM."""
+    rid = rom.get("id")
+    if isinstance(rid, int) and not isinstance(rid, bool) and rid >= 0:
+        return rid
+    if isinstance(rid, str) and rid.isascii() and rid.isdigit():
+        return int(rid)
+    return None
 
 
 def _same_game(candidates, old):
@@ -253,7 +264,9 @@ def _install_split(client, rom, folder, progress):
         _download_file(client, rom, f, dest, overall.update)
         overall.file_done(f)
     with config.editing("installed") as games:
-        games[str(rom["id"])] = _entry(rom, folder / game_files[0]["file_name"])
+        before = games.get(str(rom["id"])) or {}
+        kept = {k: before[k] for k in ("extras", "extras_dir") if k in before}  # (downloaded again: still its own)
+        games[str(rom["id"])] = {**_entry(rom, folder / game_files[0]["file_name"]), **kept}
     _get_extras(client, rom, overall)
     return installed()[str(rom["id"])]
 
@@ -289,16 +302,27 @@ def download_extras(client, rom_id, progress=None):
 
 def _get_extras(client, rom, overall):
     """Download a game's updates and DLC into extras_dir(), skipping files already there in full,
-    and remember them on the game's entry (so Remove deletes them too). Returns how many there are."""
+    and remember the ones this game downloaded on its entry (so Remove deletes them too).
+    A file that was already in the folder, and isn't one this game downloaded before, is never
+    replaced and never remembered: it may be another game's, or put there by hand.
+    Returns how many of the game's updates and DLC are in the folder."""
     folder = extras_dir()
     if not folder:
         raise ValueError("Set the Switch updates & DLC folder first (on the plugin's home page)")
     folder.mkdir(parents=True, exist_ok=True)
-    saved = []
+    ours = set((installed().get(str(rom["id"])) or {}).get("extras", []))
+    saved, there = [], 0
     for f in extra_files(rom):
         dest = folder / bare_name(f["file_name"])
-        already_there = dest.is_file() and dest.stat().st_size == f["file_size_bytes"]
-        if not already_there:
+        full = dest.is_file() and dest.stat().st_size == f["file_size_bytes"]
+        if (dest.exists() or dest.is_symlink()) and str(dest) not in ours:
+            if full:
+                there += 1
+            else:
+                config.log.warning("Left %s alone: it was already there, and isn't this game's download", dest)
+            overall.file_done(f)
+            continue
+        if not full:
             _download_file(client, rom, f, dest, overall.update)
         overall.file_done(f)
         saved.append(str(dest))
@@ -307,7 +331,7 @@ def _get_extras(client, rom, overall):
         if game:
             game["extras"] = sorted(set(game.get("extras", []) + saved))
             game["extras_dir"] = str(folder)
-    return len(saved)
+    return len(saved) + there
 
 
 def _download_file(client, rom, f, dest, progress):
@@ -334,8 +358,8 @@ def find_existing(rom_list):
     games = installed()
     found = {}
     for rom in rom_list:
-        if str(rom["id"]) in games:
-            continue
+        if _rom_id(rom) is None or str(rom["id"]) in games:
+            continue  # (an id that isn't a number is never stored: ids end up in file paths)
         path = local_copy(rom)
         if not path:
             continue
@@ -405,17 +429,42 @@ def _card_starts(rom, path):
     return in_folder and not _not_this_game(copy, rom["id"])
 
 
+def _platform_folders(rom, roms_dir):
+    """The folders in Emulation/roms a game of this platform can be in: EmuDeck's folder for the
+    system, and one named like RomM's platform. RomM's name is used only if it's a plain folder name
+    (never an absolute path or ".."), so the search for a game never leaves Emulation/roms."""
+    system = systems.for_rom(rom)
+    folders = [roms_dir / system["folder"]] if system else []
+    try:
+        folders.append(roms_dir / bare_name(rom.get("platform_fs_slug"), "platform folder"))
+    except ValueError as e:
+        config.log.warning("%s", e)
+    return folders
+
+
 def local_copy(rom):
     """The file or folder in Emulation/roms that is this game, or None.
 
     Matches RomM's file name, the same name with another file type the emulator opens (say you
     converted a .cue/.bin game to .chd), or, for games RomM keeps as several files (a Switch game
-    with its update and DLC), the main game file on its own."""
+    with its update and DLC), the main game file on its own. Whatever matches must be in a folder
+    inside Emulation/roms (a platform folder that is a link to another disk is fine)."""
     roms_dir = config.emudeck()["roms"]
+    found = _find_local_copy(rom, roms_dir)
+    if not found:
+        return None
+    found_at, roms_at = Path(os.path.normpath(found)), Path(os.path.normpath(roms_dir))
+    if not found_at.is_relative_to(roms_at) or len(found_at.relative_to(roms_at).parts) < 2:
+        config.log.warning("Ignored %s for RomM game %s: not in a platform folder in Emulation/roms", found, rom.get("id"))
+        return None
+    return found
+
+
+def _find_local_copy(rom, roms_dir):
+    """local_copy()'s search, before the check that what it found is inside Emulation/roms."""
     system = systems.for_rom(rom)
     exts = system["exts"] if system else []
-    folders = [roms_dir / system["folder"]] if system else []
-    folders.append(roms_dir / rom["platform_fs_slug"])
+    folders = _platform_folders(rom, roms_dir)
     stems = [rom["fs_name_no_ext"]] + [Path(f["file_name"]).stem for f in _game_files(rom)]
     names = [rom["fs_name"]] + [f["file_name"] for f in _game_files(rom)]
     names += [f"{stem}.{ext}" for stem in stems for ext in exts] + [rom["fs_name_no_ext"]]
@@ -508,14 +557,13 @@ def _listing(folder):
 def files_on_pc(rom):
     """Every file of this game that's in Emulation/roms, including its updates and DLC."""
     roms_dir = config.emudeck()["roms"]
-    system = systems.for_rom(rom)
-    folders = [roms_dir / rom["platform_fs_slug"]]
-    if system:
-        folders.insert(0, roms_dir / system["folder"])
     found = set()
-    for folder in folders:
+    for folder in _platform_folders(rom, roms_dir):
         for f in rom.get("files") or []:
-            path = folder / f["file_name"]
+            name = f.get("file_name") or ""
+            if "/" in name or "\\" in name or name in ("", ".", ".."):
+                continue  # not a plain file name: it could point anywhere
+            path = folder / name
             if path.is_file():
                 found.add(path.resolve())
     copy = local_copy(rom)
@@ -584,7 +632,8 @@ def remove(rom_id):
             config.removed_log(f"update/DLC of {game['name']}: {extra}")
     with config.editing("installed") as games:
         games.pop(str(rom_id), None)
-    shutil.rmtree(metadata.SHOTS / str(rom_id), ignore_errors=True)  # its Steam page's screenshots
+    if str(rom_id).isascii() and str(rom_id).isdigit():  # (an id names a folder: digits only)
+        shutil.rmtree(metadata.SHOTS / str(int(rom_id)), ignore_errors=True)  # its Steam page's screenshots
     return game.get("app_id")
 
 

@@ -12,7 +12,7 @@
 // RetroAchievements unlocks, saves) and RomM links in place of Steam's store/community buttons.
 // Nothing is written to Steam's files; stop() puts every function back. The panel has an off switch.
 import { React, callable, addEventListener, removeEventListener, Focusable, Navigation } from "./decky";
-import { allowedLink } from "./links";
+import { allowedLink, allowedImage } from "./links";
 import { Icon, IconName } from "./ui";
 
 declare const PLUGIN_NAME: string; // filled in from plugin.json by build.mjs
@@ -290,7 +290,7 @@ export function RommActivity({ d }: { d: Details; key?: string }) {
           {events.map((e, i) => (
             <Focusable key={i} onActivate={() => { if (e.kind === "note" && romm) openWeb(romm); }}
               style={{ display: "flex", gap: "14px", alignItems: "flex-start", padding: "12px 14px", borderRadius: "4px", background: "rgba(255,255,255,0.06)" }}>
-              {e.image
+              {e.image && allowedImage(e.image)
                 ? <img src={e.image} width={44} height={44} style={{ borderRadius: "4px", flex: "none" }} />
                 : <div style={{ width: "44px", height: "44px", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "4px", background: "rgba(255,255,255,0.08)" }}>
                     <Icon name={KIND_ICONS[e.kind] || "sync"} size={22} />

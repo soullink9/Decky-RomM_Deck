@@ -247,7 +247,7 @@ def activity(rom, ra_progress=None, limit=40):
             if e.get("date_hardcore"):
                 body.append("hardcore")
             add(e.get("date_hardcore") or e.get("date"), "achievement", a.get("title") or "Achievement unlocked",
-                " · ".join(x for x in body if x), image=a.get("badge_url") or "")
+                " · ".join(x for x in body if x), image=_badge(a.get("badge_url")))
         if game.get("highest_award_kind"):
             add(game.get("most_recent_awarded_date"), "award", f"{str(game['highest_award_kind']).replace('-', ' ').capitalize()} on RetroAchievements",
                 f"{game.get('num_awarded') or 0} of {game.get('max_possible') or 0} achievements")
@@ -260,6 +260,21 @@ def activity(rom, ra_progress=None, limit=40):
 
     events.sort(key=lambda e: e["at"], reverse=True)
     return events[:limit]
+
+
+BADGE_HOSTS = {"media.retroachievements.org", "i.retroachievements.org", "retroachievements.org"}
+
+
+def _badge(url):
+    """An achievement's badge picture, if it's on RetroAchievements over https; else "" (the Activity
+    list shows an icon instead). Steam's page loads it, so a badge from anywhere else would tell
+    that host when the page was opened."""
+    try:
+        u = urllib.parse.urlsplit(str(url or ""))
+        ok = u.scheme == "https" and u.hostname in BADGE_HOSTS and u.port is None and not u.username
+    except ValueError:
+        ok = False
+    return url if ok else ""
 
 
 def _when(value):
@@ -288,7 +303,10 @@ def screenshots(client, rom_id, paths, limit=10):
     """Copies on this PC of RomM's screenshots of a game: ["shots/<rom>/<file>"] (under DATA_DIR).
     Steam's pages can't show pictures from a plain-http (or self-signed) RomM, but they can show
     what Decky serves from DATA_DIR. Ones already copied aren't fetched again; old ones are removed."""
-    folder = SHOTS / str(rom_id)
+    if not str(rom_id).isascii() or not str(rom_id).isdigit():  # it names a folder: digits only
+        config.log.warning("No screenshots for RomM game %r: not a game id", rom_id)
+        return []
+    folder = SHOTS / str(int(rom_id))
     wanted = {}
     for path in (paths or [])[:limit]:
         # named after a hash of RomM's path (stable, and safe as a file name), keeping its picture type
