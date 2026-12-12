@@ -506,6 +506,14 @@ async def test():
           f"browsing a platform marks games already on the PC: {gba}")
     hits = await P.roms("search", "spyro")
     check(len(hits) == 1 and hits[0]["installed"], f"search works and finds the converted .chd copy: {hits}")
+    from romm_deck import api as A_page
+    old_page, old_max = A_page.RomM.ROMS_PAGE, M.PAGE_MAX
+    A_page.RomM.ROMS_PAGE = M.PAGE_MAX = 2  # RomM 422s a limit over its cap: lists must come in pages
+    try:
+        paged = await P.roms("platform", 1)
+    finally:
+        A_page.RomM.ROMS_PAGE, M.PAGE_MAX = old_page, old_max
+    check(sorted(r["name"] for r in paged) == sorted(r["name"] for r in gba), f"a platform bigger than one page is fetched page by page: {paged}")
     g = await P.game(51)
     check(g["installed"] and g["playable"] and not g["app_id"], "existing game can get a RomM Deck card")
     check(config.load("installed")["51"]["launch"].endswith("psx/Spyro (USA).chd"), "existing game launches its own file")

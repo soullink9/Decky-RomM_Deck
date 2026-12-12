@@ -47,6 +47,8 @@ CONTENT = {
     7: b"NDS" * 10,
 }
 # games only reachable by platform/search (not in a collection), already on the PC
+PAGE_MAX = 1000  # RomM's cap on `limit` for /api/roms
+
 EXTRA_ROMS = [
     rom(50, "Metroid Fusion", "gba", "gba", "Metroid Fusion (USA).gba", "gba"),
     rom(51, "Spyro", "psx", "psx", "Spyro (USA).cue", "cue"),
@@ -121,7 +123,10 @@ class H(BaseHTTPRequestHandler):
                 cid = int((q.get("collection_id") or q.get("smart_collection_id"))[0])
                 ids = next(c["rom_ids"] for c in COLLECTIONS + SMART if c["id"] == cid)
                 items = [ROMS[i] for i in ids]
-            return self.send(200, {"items": items, "total": len(items)})
+            limit, offset = int(q.get("limit", ["50"])[0]), int(q.get("offset", ["0"])[0])
+            if not 1 <= limit <= PAGE_MAX:  # like RomM's PageParams: limit le=1000
+                return self.send(422, {"detail": [{"type": "less_than_equal", "loc": ["query", "limit"]}]})
+            return self.send(200, {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset})
         m = re.fullmatch(r"/api/roms/(\d+)", p)
         if m:
             found = {r["id"]: r for r in list(ROMS.values()) + EXTRA_ROMS}.get(int(m[1]))

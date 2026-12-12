@@ -220,17 +220,29 @@ class RomM:
                 out.append({"kind": "platform", "id": p["id"], "name": p.get("custom_name") or p["name"], "count": p["rom_count"]})
         return sorted(out, key=lambda p: p["name"].lower())
 
+    # RomM caps `limit` per request (1,000 since late 2026; it answers 422 above that), so lists are
+    # fetched a page at a time.
+    ROMS_PAGE = 1000
+
     def roms(self, kind, key):
         """Games in a collection, smart collection or platform, or matching a search.
-        One request with a high limit: the panel shows a whole list at once, and leaving out the
-        extras RomM can add (character index, filter values) keeps the answer small."""
+        Fetched in pages of ROMS_PAGE until RomM has sent them all: the panel shows a whole list at
+        once, and leaving out the extras RomM can add (character index, ID index) keeps answers small."""
         param = {"collection": "collection_id", "smart": "smart_collection_id",
                  "platform": "platform_ids", "search": "search_term"}[kind]
-        page = self.get(
-            "/api/roms", limit=10000, order_by="name", with_char_index="false", with_files="true",
-            with_filter_values="false", with_rom_id_index="false", **{param: key},
-        )
-        return page["items"]
+        items, offset = [], 0
+        while True:
+            page = self.get(
+                "/api/roms", limit=self.ROMS_PAGE, offset=offset, order_by="name", with_char_index="false",
+                with_files="true", with_filter_values="false", with_rom_id_index="false",
+                with_total="true" if offset == 0 else "false", **{param: key},
+            )
+            batch = page.get("items") or []
+            items.extend(batch)
+            total = page.get("total") if offset == 0 else total
+            offset += len(batch)
+            if len(batch) < self.ROMS_PAGE or (isinstance(total, int) and offset >= total):
+                return items
 
     def rom(self, rom_id):
         """Everything RomM has on one game (metadata, files, the user's saves, notes...)."""
