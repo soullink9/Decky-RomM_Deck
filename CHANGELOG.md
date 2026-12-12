@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.11 (2026-12-12)
+
+### Fixed
+
+- Opening a platform, collection or search works again with newer RomM servers. RomM now sends at most 1,000
+  games per request and answered "RomM said 422" to the plugin's single big request; lists are now fetched
+  1,000 games at a time.
+
 ## 0.5.10 (2026-11-29)
 
 ### Security
