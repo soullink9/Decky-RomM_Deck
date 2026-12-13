@@ -3,6 +3,7 @@
   "version": "0.5.12",
   "description": "Decky Loader plugin: download games from your RomM server into EmuDeck, and sync saves and save states both ways",
   "private": true,
+  "repository": "https://github.com/soullink9/Decky-RomM_Deck",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",

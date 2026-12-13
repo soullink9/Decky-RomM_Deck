@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.13 (2026-12-13)
+
+### Fixed
+
+- The release zip's `package.json` now names the plugin's repository, `https://github.com/soullink9/Decky-RomM_Deck`,
+  so plugin listings such as DeckyHub can match an installed copy to this plugin, verify it and offer updates
+  ([#1](https://github.com/soullink9/Decky-RomM_Deck/issues/1)). The zip check run by `npm run package` now refuses
+  a zip without it. The plugin itself is unchanged.
+
 ## 0.5.12 (2026-12-13)
 
 ### Maintenance

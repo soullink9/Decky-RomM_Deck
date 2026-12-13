@@ -12,7 +12,9 @@ the install popup stays on "Parsing zip file" with nothing to tell the user why.
 2. everything is inside one top-level folder (it's unpacked straight into Decky's plugins folder, so a file
    outside it would land among other plugins), with no absolute paths or "..";
 3. that folder holds plugin.json with a name, and the files Decky loads: main.py, dist/index.js, package.json;
-4. the version inside matches the repository's package.json, so the zip is the build it claims to be.
+4. the version inside matches the repository's package.json, so the zip is the build it claims to be;
+5. its package.json names the public GitHub repository, which is how plugin listings such as DeckyHub match an
+   installed copy to this plugin to verify it and offer updates.
 
 Exits non-zero, with every problem found, when the zip isn't fit to publish.
 """
@@ -23,6 +25,7 @@ from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = ("plugin.json", "main.py", "dist/index.js", "package.json")  # what Decky needs to load the plugin
+REPOSITORY = "https://github.com/soullink9/Decky-RomM_Deck"  # the public copy; never the self-hosted Gitea
 
 
 def problems_in(zip_path):
@@ -63,10 +66,14 @@ def problems_in(zip_path):
             problems.append("plugin.json has no name (Decky finds the installed plugin by it)")
 
         if f"{folder}/package.json" in names:
-            inside = json.loads(archive.read(f"{folder}/package.json")).get("version")
+            package = json.loads(archive.read(f"{folder}/package.json"))
+            inside = package.get("version")
             repository = json.loads((ROOT / "package.json").read_text()).get("version")
             if inside != repository:
                 problems.append(f"zip is version {inside}, the repository is {repository}: rebuild it")
+            if package.get("repository") != REPOSITORY:
+                problems.append(f"package.json's repository is {package.get('repository')!r}, not {REPOSITORY!r}: "
+                                "plugin listings can't match the installed copy to this plugin")
         return problems
 
 

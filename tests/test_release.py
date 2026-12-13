@@ -44,7 +44,7 @@ def make_zip(name, files):
     return path
 
 good = {"romm-deck/plugin.json": json.dumps({"name": "RomM Deck"}), "romm-deck/main.py": "",
-        "romm-deck/dist/index.js": "", "romm-deck/package.json": json.dumps({"version": version})}
+        "romm-deck/dist/index.js": "", "romm-deck/package.json": json.dumps({"version": version, "repository": check_package.REPOSITORY})}
 check(check_package.problems_in(make_zip("good.zip", good)) == [], "a zip laid out like Decky expects passes")
 flat = {k.split("/", 1)[1]: v for k, v in good.items()}
 check(check_package.problems_in(make_zip("flat.zip", flat)) != [], "files not inside one folder: refused")
@@ -52,6 +52,11 @@ check(check_package.problems_in(make_zip("flat.zip", flat)) != [], "files not in
 check(check_package.problems_in(tmp / "page.zip") != [], "a web page saved as .zip: refused")
 check(any("rebuild" in p for p in check_package.problems_in(make_zip("old.zip", {**good, "romm-deck/package.json": '{"version": "0.0.1"}'}))),
       "a zip of another version: refused")
+for wrong in ({"version": version}, {"version": version, "repository": "https://gitea.example.com/soullink9/Decky-RomM_Deck"}):
+    check(any("repository" in p for p in check_package.problems_in(make_zip("norepo.zip", {**good, "romm-deck/package.json": json.dumps(wrong)}))),
+          f"a zip whose package.json doesn't name the GitHub repository: refused ({wrong.get('repository')})")
+check(json.loads((ROOT / "package.json").read_text()).get("repository") == check_package.REPOSITORY,
+      "package.json names the public GitHub repository (DeckyHub matches installed copies by it)")
 
 # --- decky_store.py: the files a Decky custom store serves, with the official store merged in ----------------
 import hashlib
