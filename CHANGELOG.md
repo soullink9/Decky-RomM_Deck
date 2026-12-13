@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.12 (2026-12-13)
+
+### Maintenance
+
+Build and CI updates only; the plugin itself is unchanged.
+
+- GitHub's release workflow uses `actions/setup-node` v7.2.0 (was v7.1.0), still pinned to an exact commit.
+- Everything else was already the newest release and stays as it is: esbuild 0.28.2, `actions/checkout` v7.0.1,
+  `actions/setup-python` v7.1.0, Node 26 (the current LTS; Node 27 is still in alpha) and the Gitea workflows'
+  `python:3.10-trixie` and `node:26-trixie` images. The backend still uses only Python's standard library.
+
 ## 0.5.11 (2026-12-12)
 
 ### Fixed
