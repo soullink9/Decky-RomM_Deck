@@ -17,7 +17,7 @@ A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that 
 [EmuDeck](https://www.emudeck.com/). Everything is done from the Quick Access menu: no terminal and no
 commands.
 
-**Beta (0.5.13).** Built and tested on a ROG Xbox Ally X with Bazzite, EmuDeck and RomM 5.4.1.
+**Beta (0.5.14).** Built and tested on a ROG Xbox Ally X with Bazzite, EmuDeck and RomM 5.4.1.
 
 - **Download games** from RomM into the right `Emulation/roms` folder, with a Steam card, cover art and
   the same Steam collection Steam ROM Manager uses. Games already on the PC are recognised.
@@ -61,7 +61,7 @@ commands.
 |---|---|
 | [`src/`](src) | The frontend: the Quick Access panel, Steam cards and game pages (TypeScript). |
 | [`main.py`](main.py), [`py_modules/romm_deck/`](py_modules/romm_deck) | The backend Decky runs (Python). |
-| [`bin/`](bin) | The game launcher every card runs, and the motion server. |
+| [`defaults/bin/`](defaults/bin) | The game launcher every card runs, and the motion server (installed as `bin/`). |
 | [`docs/`](docs) | The documentation pages above. |
 | [`tests/`](tests) | The tests, with a fake RomM server. |
 | [`scripts/`](scripts), [`.gitea/`](.gitea), [`.github/`](.github) | Building, checking and publishing releases. |

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.14 (2026-12-14)
+
+### Maintenance
+
+The plugin now follows the layout and build of Decky's plugin template and the Decky store's rules (it still
+isn't on the store). What it does is unchanged.
+
+- The frontend is built the way Decky's template builds it: pnpm with a committed `pnpm-lock.yaml`, Rollup with
+  Decky's preset (`@decky/rollup`), and Decky's own libraries `@decky/api` and `@decky/ui` instead of reaching
+  into Decky Loader's internals directly. esbuild and `build.mjs` are gone. Commands are now `pnpm install`,
+  `pnpm test` and `pnpm run package`; both CI systems install pnpm 12.29.0 and use the lockfile as it is.
+  `dist/` now also holds `index.js.map`, so errors in Steam's console point at the right line of `src/`.
+- The launcher scripts moved from `bin/` to `defaults/bin/`, where Decky's template keeps files beyond the build.
+  The installed plugin is laid out exactly as before (`bin/romm_launch.py`), so existing Steam cards keep
+  working, and the zip check now refuses a zip without them.
+- `plugin.json` names a store image (the plugin's icon, on GitHub), which the Decky store requires.
+- `LICENSE` lists this project's license first and the plugin template's original license after it, as the
+  template asks.
+- The backend uses Decky's `DECKY_PLUGIN_SETTINGS_DIR`, `DECKY_PLUGIN_LOG_DIR` and `DECKY_PLUGIN_RUNTIME_DIR`
+  when they're set; the game launcher, which Steam starts without them, still finds the same folders.
+- Added the template's `decky.pyi` (type hints for the backend's `decky` module; not shipped), and `.gitignore`
+  entries for the Decky CLI and pnpm's store.
+
 ## 0.5.13 (2026-12-13)
 
 ### Fixed
