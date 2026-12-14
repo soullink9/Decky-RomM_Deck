@@ -8,7 +8,7 @@ const cards = {  // appid -> details as Steam has them
   103: { strShortcutExe: '"/usr/bin/python3"', strShortcutLaunchOptions: '"/p/bin/romm_launch.py" 9', strShortcutStartDir: '"/p/bin"' },
 };
 const taken = [];
-window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = { connect: () => ({
+window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = { connect: () => ({ _version: 3,
   callable: (m) => async (...a) => {
     calls.push([m, ...a]);
     if (m === "match_app") return a[0] === 101 ? 50 : null;

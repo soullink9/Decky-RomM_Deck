@@ -56,11 +56,13 @@ jobs:
             git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 "$repo" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
 
-      - name: Install the build tool (esbuild, from npm)
-        run: npm install --no-audit --no-fund
+      - name: Install the build tools (pnpm from npm, then the packages pnpm-lock.yaml pins)
+        run: |
+          npm install --global --no-audit --no-fund pnpm@12.29.0
+          pnpm install --frozen-lockfile
 
       - name: Frontend tests
         run: node tests/test_cards.mjs && node tests/test_current.mjs && node tests/test_links.mjs
 
       - name: Build romm-deck.zip, and check Decky can install it
-        run: npm run package
+        run: pnpm run package

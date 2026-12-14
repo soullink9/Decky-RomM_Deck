@@ -44,8 +44,12 @@ def make_zip(name, files):
     return path
 
 good = {"romm-deck/plugin.json": json.dumps({"name": "RomM Deck"}), "romm-deck/main.py": "",
-        "romm-deck/dist/index.js": "", "romm-deck/package.json": json.dumps({"version": version, "repository": check_package.REPOSITORY})}
+        "romm-deck/dist/index.js": "", "romm-deck/package.json": json.dumps({"version": version, "repository": check_package.REPOSITORY}),
+        "romm-deck/bin/romm_launch.py": "", "romm-deck/bin/romm_motion.py": ""}
 check(check_package.problems_in(make_zip("good.zip", good)) == [], "a zip laid out like Decky expects passes")
+no_launcher = {k: v for k, v in good.items() if not k.endswith("romm_launch.py")}
+check("missing romm-deck/bin/romm_launch.py" in check_package.problems_in(make_zip("nolauncher.zip", no_launcher)),
+      "a zip without the game launcher (defaults/bin/ left out) is refused")
 flat = {k.split("/", 1)[1]: v for k, v in good.items()}
 check(check_package.problems_in(make_zip("flat.zip", flat)) != [], "files not inside one folder: refused")
 (tmp / "page.zip").write_text("<html>release page</html>")

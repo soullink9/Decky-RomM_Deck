@@ -68,15 +68,15 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 | `py_modules/romm_deck/metadata.py` | RomM's data shaped for display: covers, Steam page details, links, Activity, screenshots |
 | `py_modules/romm_deck/ini.py` | Editing one key in an INI file without changing anything else in it |
 | `py_modules/romm_deck/procs.py` | Recognising a process we started, safely, by pid and start time; finding a game's processes, their command lines and the files they have open |
-| `bin/romm_launch.py` | The game launcher (see above) |
-| `bin/romm_motion.py` | The motion server process a preset starts for one game |
+| `defaults/bin/romm_launch.py` | The game launcher (see above). Decky's build puts what's in `defaults/` at the top of the plugin, so it's installed as `bin/romm_launch.py` |
+| `defaults/bin/romm_motion.py` | The motion server process a preset starts for one game (installed as `bin/romm_motion.py`) |
 | `src/index.tsx` | The Quick Access panel and the plugin's frontend entry point |
 | `src/cards.ts` | Making Steam cards, and taking over existing ones (EmuDeck's) |
 | `src/current.ts` | Which game the user is on, so the panel can open on it |
 | `src/links.ts` | Which web pages the plugin may open: the RomM server's, and the sites RomM links games to |
 | `src/steampage.tsx` | RomM's details, screenshots, links and Activity on Steam's game pages |
 | `src/ui.tsx` | Small visual pieces: icons, covers, status lines |
-| `src/decky.ts` | The bridge to Decky Loader's and Steam's globals |
+| `src/decky.ts` | The bridge to Decky Loader (`@decky/api`, `@decky/ui`) and Steam: the one place the rest of `src/` imports them from |
 | `tests/` | The test suites and a fake RomM server (see [Tests](#tests)) |
 | `assets/brand/` | The plugin's icon: `icon.svg` is the source, `icon.png` (256 px) and `icon@2x.png` (512 px) are exported from it |
 | `docs/` | The user documentation: the README is the front page, every other page sits in here |
@@ -91,7 +91,8 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 | `scripts/build_zip.py` | Zips the plugin reproducibly (fixed dates, sorted entries, plain permissions, stored), so Gitea's and GitHub's builds of a release are byte-for-byte the same |
 | `scripts/publish_gitea_release.py` | Creates or updates the Gitea release and uploads the zip, through Gitea's API (standard library only) |
 | `scripts/check_package.py` | Checks `romm-deck.zip` the way Decky's installer reads it (one folder, `plugin.json` inside it, the files Decky loads), run by every `package.sh` |
-| `package.json`, `build.mjs`, `package.sh` | The build: esbuild bundles `src/` into `dist/index.js`; `package.sh` zips the plugin for Decky and checks the zip |
+| `package.json`, `pnpm-lock.yaml`, `rollup.config.js`, `tsconfig.json`, `package.sh` | The build, as in Decky's plugin template: Rollup with Decky's preset (`@decky/rollup`) bundles `src/` into `dist/index.js`; `package.sh` zips the plugin (with `defaults/` at its top level, as Decky's build does) and checks the zip |
+| `decky.pyi` | Type hints for the `decky` module Decky Loader gives the backend (from Decky's plugin template; not shipped) |
 
 ## How data flows
 
@@ -321,14 +322,16 @@ These files are bookkeeping: the saves themselves live in the emulators' folders
 - **No `configparser`.** It rewrites whole files; presets must put files back exactly (`ini.py`).
 - **Files, not sockets, between the launcher and the backend.** The launcher may be killed at any time,
   and the backend may not be running. Small files survive both.
-- **The frontend imports nothing at build time.** `src/decky.ts` reads Decky's and Steam's globals
-  (`SP_REACT`, `DFL`, `SteamClient`) directly, so the only dependency is esbuild.
+- **Built the way Decky's plugin template builds.** pnpm with a committed `pnpm-lock.yaml`, Rollup with Decky's
+  preset, `@decky/api` for the backend bridge and `@decky/ui` for Steam's components. React and `@decky/ui` are
+  not bundled: Decky Loader provides them at runtime (`SP_REACT`, `DFL`). `src/decky.ts` is the one place that
+  imports them, and that reads Steam's own `SteamClient`.
 
 ## Tests
 
-`npm test` runs every suite (see [CONTRIBUTING.md](CONTRIBUTING.md#checking-a-change) and
+`pnpm test` runs every suite (see [CONTRIBUTING.md](CONTRIBUTING.md#checking-a-change) and
 [tests/README.md](tests/README.md)). Tests are plain scripts, not a test framework, and need nothing
-installed beyond esbuild. The backend test builds a
+installed beyond the build's own packages. The backend test builds a
 fake home folder with a fake EmuDeck install and fake emulators (shell scripts that write save files),
 starts a fake RomM server (`tests/mock_romm.py`), and drives the real `Plugin` class through downloads,
 launches, syncs, conflicts, removals and presets, checking the files on disk at every step. The
@@ -346,5 +349,5 @@ checks they match), because the frontend and backend ship together in one zip. R
 
 1. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the rules every change keeps.
 2. Read `main.py`: every feature starts as one of its methods, which leads to the module doing the work.
-3. For anything that happens around a game, read `bin/romm_launch.py`, then `session.py`.
-4. Run `npm test` before and after your change.
+3. For anything that happens around a game, read `defaults/bin/romm_launch.py`, then `session.py`.
+4. Run `pnpm test` before and after your change.

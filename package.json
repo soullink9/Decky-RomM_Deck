@@ -6,12 +6,21 @@
   "repository": "https://github.com/soullink9/Decky-RomM_Deck",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
-    "package": "node build.mjs && sh package.sh",
+    "build": "rollup -c",
+    "watch": "rollup -c -w",
+    "package": "rollup -c && sh package.sh",
     "test": "python3 tests/test_plugin.py && python3 tests/test_motion.py && python3 tests/test_release.py && node tests/test_cards.mjs && node tests/test_current.mjs && node tests/test_links.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "@decky/rollup": "1.0.2",
+    "@decky/ui": "5.0.4",
+    "@types/react": "19.1.1",
+    "rollup": "4.71.0",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@decky/api": "1.2.0",
+    "tslib": "2.9.1"
   },
   "license": "BSD-3-Clause"
 }

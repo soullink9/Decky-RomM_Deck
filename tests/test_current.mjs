@@ -4,7 +4,7 @@ import { loadSource } from "./load_source.mjs";
 const calls = [];
 globalThis.window = globalThis;
 window.SP_REACT = {}; window.DFL = {};
-window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = { connect: () => ({
+window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = { connect: () => ({ _version: 3,
   // the backend's match_app: app 777 is RomM game 3, app 888 is RomM game 50, anything else is unknown
   callable: (m) => async (...a) => { calls.push([m, ...a]); return a[0] === 777 ? 3 : a[0] === 888 ? 50 : null; },
 }) };

@@ -14,6 +14,9 @@ EMU = HOME / "Games/EmuDeck/Emulation"
 
 # --- plugin "installed" by Decky ---
 shutil.copytree(SRC, PLUG, ignore=shutil.ignore_patterns(".git", "tests", "node_modules", "__pycache__", "build", "*.zip"))
+for extra in (PLUG / "defaults").iterdir():  # Decky's build puts what's in defaults/ at the plugin's top level
+    extra.rename(PLUG / extra.name)
+(PLUG / "defaults").rmdir()
 (HOME / "homebrew/settings/romm-deck").mkdir(parents=True)
 (HOME / "homebrew/logs/romm-deck").mkdir(parents=True)
 

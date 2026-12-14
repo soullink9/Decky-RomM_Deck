@@ -5,7 +5,10 @@
 set -e
 rm -rf build romm-deck.zip
 mkdir -p build/romm-deck
-cp -r plugin.json package.json main.py LICENSE README.md dist bin py_modules build/romm-deck/
+cp -r plugin.json package.json main.py LICENSE README.md dist py_modules build/romm-deck/
+# defaults/ holds files the plugin needs beyond the build (the launcher scripts in defaults/bin/); like Decky's
+# own build, its contents go at the top of the plugin's folder, so the installed plugin has bin/romm_launch.py
+cp -r defaults/. build/romm-deck/
 find build -name '__pycache__' -prune -exec rm -rf {} +
 # the same files always give the same zip, so Gitea's and GitHub's builds of a release are identical
 # (scripts/build_zip.py says why that matters); Python only, so no `zip` to install on a runner

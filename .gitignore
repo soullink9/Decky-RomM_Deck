@@ -1,4 +1,4 @@
-# Installed and built files (npm install / npm run build / npm run package make these)
+# Installed and built files (pnpm install / pnpm run build / pnpm run package make these)
 node_modules/
 dist/
 build/
@@ -7,3 +7,10 @@ build/
 # Python caches
 __pycache__/
 *.pyc
+
+# pnpm's store, if pnpm is set to keep it in the project
+.pnpm-store/
+
+# Decky CLI (decky plugin build) and its output
+cli/
+out/

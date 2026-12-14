@@ -14,14 +14,21 @@ import time
 from pathlib import Path
 
 # Decky installs the plugin at ~/homebrew/plugins/<plugin>/, and this file is
-# <plugin>/py_modules/romm_deck/config.py. Working the folders out from here (rather than from
-# Decky's DECKY_* environment variables) means the game launcher, which Steam starts without
-# Decky's environment, finds the same folders as the Decky backend.
+# <plugin>/py_modules/romm_deck/config.py. Decky tells its plugins their folders in DECKY_PLUGIN_*
+# environment variables, and those are used when set. The game launcher, which Steam starts without
+# Decky's environment, works the same folders out from where this file is (Decky's own layout).
 PLUGIN_DIR = Path(__file__).resolve().parents[2]
 DECKY_HOME = PLUGIN_DIR.parents[1]
-SETTINGS_DIR = DECKY_HOME / "settings" / PLUGIN_DIR.name
-LOG_DIR = DECKY_HOME / "logs" / PLUGIN_DIR.name
-DATA_DIR = DECKY_HOME / "data" / PLUGIN_DIR.name  # Decky serves this folder to Steam's pages (http://localhost:1337)
+
+
+def _decky_dir(variable, folder):
+    """The folder Decky names in `variable`, or ~/homebrew/<folder>/<plugin> when it isn't set."""
+    return Path(os.environ.get(variable) or DECKY_HOME / folder / PLUGIN_DIR.name)
+
+
+SETTINGS_DIR = _decky_dir("DECKY_PLUGIN_SETTINGS_DIR", "settings")
+LOG_DIR = _decky_dir("DECKY_PLUGIN_LOG_DIR", "logs")
+DATA_DIR = _decky_dir("DECKY_PLUGIN_RUNTIME_DIR", "data")  # Decky serves this folder to Steam's pages (http://localhost:1337)
 # Decky's backend may run as root; DECKY_USER_HOME is the real user's home, where EmuDeck lives.
 HOME = Path(os.environ.get("DECKY_USER_HOME") or Path.home())
 

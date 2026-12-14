@@ -1,7 +1,7 @@
 """Checks romm-deck.zip the way Decky Loader reads it when installing, so a zip that Decky would stop on never
 gets published.
 
-Used by package.sh (so every `npm run package` checks its zip):  python3 scripts/check_package.py romm-deck.zip
+Used by package.sh (so every `pnpm run package` checks its zip):  python3 scripts/check_package.py romm-deck.zip
 
 Decky's "Install plugin from URL" and "Install plugin from ZIP" (decky_loader/browser.py, _install) open the zip,
 look for exactly one plugin.json one folder deep (<folder>/plugin.json), take the plugin's name from it, unpack
@@ -11,7 +11,8 @@ the install popup stays on "Parsing zip file" with nothing to tell the user why.
 1. it's a zip that opens, and every file in it is intact;
 2. everything is inside one top-level folder (it's unpacked straight into Decky's plugins folder, so a file
    outside it would land among other plugins), with no absolute paths or "..";
-3. that folder holds plugin.json with a name, and the files Decky loads: main.py, dist/index.js, package.json;
+3. that folder holds plugin.json with a name, the files Decky loads (main.py, dist/index.js, package.json) and the
+   launcher scripts the game cards run (bin/, from defaults/bin/ in the repository);
 4. the version inside matches the repository's package.json, so the zip is the build it claims to be;
 5. its package.json names the public GitHub repository, which is how plugin listings such as DeckyHub match an
    installed copy to this plugin to verify it and offer updates.
@@ -24,7 +25,8 @@ from pathlib import Path, PurePosixPath
 from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = ("plugin.json", "main.py", "dist/index.js", "package.json")  # what Decky needs to load the plugin
+REQUIRED = ("plugin.json", "main.py", "dist/index.js", "package.json",  # what Decky needs to load the plugin
+            "bin/romm_launch.py", "bin/romm_motion.py")  # and what every game card runs (from defaults/bin/)
 REPOSITORY = "https://github.com/soullink9/Decky-RomM_Deck"  # the public copy; never the self-hosted Gitea
 
 

@@ -1,6 +1,6 @@
 # Tests
 
-Run everything from the repository root with `npm test` (after `npm install` once). Each suite is a plain
+Run everything from the repository root with `pnpm test` (after `pnpm install` once). Each suite is a plain
 script that prints `PASS` or `FAIL` per check and exits non-zero if anything failed.
 
 | Script | What it checks |
@@ -19,7 +19,7 @@ Helpers:
   The motion tests also use a free port (`ROMM_DECK_DSU_PORT`) instead of 26760, so two runs at once on one
   machine (the test and release workflows, on a runner with host networking) never collide.
 - `dsu_client.py`: plays an emulator's part, asking the motion server for one reading.
-- `load_source.mjs`: builds one `src/` module with esbuild for the frontend tests.
+- `load_source.mjs`: builds one `src/` module for the frontend tests, with the same Rollup preset as the real build.
 - `fixtures/`: short excerpts of EmuDeck's default emulator settings (Cemu, Azahar, Dolphin) that the controller
   presets change and must put back exactly.
 

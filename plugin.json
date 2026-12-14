@@ -6,6 +6,6 @@
   "publish": {
     "tags": ["romm", "emudeck"],
     "description": "Download games from your RomM server into EmuDeck, and sync saves and save states back.",
-    "image": ""
+    "image": "https://raw.githubusercontent.com/soullink9/Decky-RomM_Deck/main/assets/brand/icon@2x.png"
   }
 }

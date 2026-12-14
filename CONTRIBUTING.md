@@ -18,8 +18,8 @@ These two come before any feature.
 And for the code:
 
 - **No dependencies.** The backend uses only Python's standard library: Decky runs it on its own bundled Python,
-  where packages can't be installed. The frontend uses only what Decky Loader and Steam provide, plus esbuild
-  for the build.
+  where packages can't be installed. The frontend uses only what Decky Loader and Steam provide, through Decky's
+  own libraries (`@decky/api`, `@decky/ui`) and its Rollup preset (`@decky/rollup`), as in Decky's plugin template.
 - **Python 3.10.** Decky's bundled Python is older than the newest releases, and newer-only syntax stops the
   backend from loading at all.
 - **Steam's internals are fragile.** Anything that patches Steam's UI (`src/steampage.tsx`) falls back to
@@ -31,7 +31,7 @@ And for the code:
 src/                     the frontend (TypeScript): panel, Steam cards, Steam game pages
 main.py                  the backend's entry point, the class Decky loads
 py_modules/romm_deck/    the backend's modules, shared with the game launcher
-bin/                     the game launcher every card runs, and the motion server
+defaults/bin/            the game launcher every card runs, and the motion server (installed as bin/)
 assets/brand/            the plugin's icon (icon.svg, and the PNGs exported from it)
 docs/                    the documentation pages (the README is the front page)
 tests/                   the tests, a fake RomM server and emulator config fixtures
@@ -45,17 +45,17 @@ scripts/                 release helpers both CI systems use: version check and 
 
 ## Checking a change
 
-You need Node.js and Python 3.10 or newer.
+You need Node.js, [pnpm](https://pnpm.io) and Python 3.10 or newer (`npm install -g pnpm` installs pnpm).
 
 | Command | When |
 |---|---|
-| `npm install` | once (installs esbuild) |
-| `npm run build` | builds `dist/index.js` |
-| `npm test` | every change: runs every suite below |
+| `pnpm install` | once, and after `package.json` changes (installs Decky's libraries and Rollup, as `pnpm-lock.yaml` pins them) |
+| `pnpm run build` | builds `dist/index.js` |
+| `pnpm test` | every change: runs every suite below |
 | `python3.10 tests/test_plugin.py` | every backend change, on Decky's Python version |
-| `npm run package` | builds `romm-deck.zip`, to try a change on a real handheld, and checks Decky can install it |
+| `pnpm run package` | builds `romm-deck.zip`, to try a change on a real handheld, and checks Decky can install it |
 
-`npm test` runs:
+`pnpm test` runs:
 
 - `tests/test_plugin.py`: the whole backend against a fake RomM server (`tests/mock_romm.py`), in a throwaway
   fake home folder with a fake EmuDeck install and fake emulators. It downloads, launches, syncs, removes and
@@ -113,7 +113,7 @@ repository as a whole. One logical change per commit.
    form, `.github/ISSUE_TEMPLATE/bug_report.yml`). They must match (a test checks this). The project is in beta
    (`0.x`); leaving beta is the maintainer's decision only.
 2. Add the release to [CHANGELOG.md](CHANGELOG.md), under a heading `## X.Y.Z (date)`.
-3. Run `npm test`, and `python3.10 tests/test_plugin.py`.
+3. Run `pnpm test`, and `python3.10 tests/test_plugin.py`.
 4. Commit and push to Gitea, then publish with Gitea's **Release** workflow (`.gitea/workflows/release.yml`),
    either way:
    - **Actions → Release → Run workflow**, and enter the version without the `v` (for example `0.6.0`). It

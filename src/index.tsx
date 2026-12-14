@@ -6,7 +6,7 @@
 // is kept in a module variable (`lastPage`) to reopen where you were.
 import {
   React, useState, useEffect, useRef, PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field,
-  staticClasses, Navigation, callable, addEventListener, removeEventListener, toast, useQuickAccessVisible,
+  staticClasses, Navigation, callable, addEventListener, removeEventListener, toast, useQuickAccessVisible, definePlugin,
 } from "./decky";
 import { addCard, removeCard, takeOver, takeOverAll, repairCards, cardIsGame } from "./cards";
 import { allowedLink } from "./links";
@@ -860,7 +860,7 @@ const PluginIcon = () => (
 
 /** Decky calls this once when the plugin loads; what it returns is the panel, and onDismount
  * runs when the plugin unloads. Listeners that must work while the menu is closed live here. */
-export default function () {
+export default definePlugin(() => {
   // Steam ROM Manager puts its own command back on cards when it runs; quietly take them back
   setTimeout(() => repairCards().catch(() => {}), 15000);
 
@@ -898,4 +898,4 @@ export default function () {
       stopSteamPages();
     },
   };
-}
+});

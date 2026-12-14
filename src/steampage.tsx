@@ -12,10 +12,9 @@
 // RetroAchievements unlocks, saves) and RomM links in place of Steam's store/community buttons.
 // Nothing is written to Steam's files; stop() puts every function back. The panel has an off switch.
 import { React, callable, addEventListener, removeEventListener, Focusable, Navigation } from "./decky";
+import manifest from "@decky/manifest";
 import { allowedLink, allowedImage } from "./links";
 import { Icon, IconName } from "./ui";
-
-declare const PLUGIN_NAME: string; // filled in from plugin.json by build.mjs
 
 /** One entry of a game's Activity list (metadata.activity in the backend): when, what kind, and what to show. */
 export type Activity = { at: number; kind: string; title: string; body: string; by: string; image: string };
@@ -35,7 +34,7 @@ let live = false;  // patches installed (pieces Steam keeps hold of check this, 
 const undos: (() => void)[] = [];
 // RomM's screenshots, as Decky serves the copies the backend made (Steam's https pages can't load
 // pictures from a plain-http RomM, but they do load from Decky on this PC)
-const DATA = `http://localhost:1337/plugins/${encodeURIComponent(typeof PLUGIN_NAME === "string" ? PLUGIN_NAME : "RomM Deck")}/data/`;
+const DATA = `http://localhost:1337/plugins/${encodeURIComponent(manifest.name)}/data/`;
 const scores = new Map<any, any>();  // overview -> its own metacritic_score, to put back
 // What Steam was given per game, reused until RomM's details change: handing Steam new but equal
 // objects makes it redraw the page (and can keep it redrawing).
