@@ -121,6 +121,9 @@ async def run():
     launch(91, play="busy", save="s1")
     files = config.load("sync")["91"]["files"]["saves"]
     check(files == ["rom-folder/Safety DS.sav"], f"a session only claims the game's own save, not another game's ROM or save: {files}")
+    launch_log = (HOME / "homebrew/logs/romm-deck/launch.log").read_text()
+    check("Another Game.sav changed while Safety DS ran, but isn't counted as its save" in launch_log,
+          "a changed file that isn't counted as the game's save is logged, with why")
     r = await P.uninstall(91)
     check(r["ok"] and not (nds / "Safety DS.nds").exists() and not (nds / "Safety DS.sav").exists()
           and (nds / "Another Game.nds").exists() and (nds / "Another Game.sav").exists() and (nds / "Safety DS_2.sav.bak").exists(),

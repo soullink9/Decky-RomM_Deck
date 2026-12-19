@@ -635,7 +635,8 @@ def _systemctl(*args):
     try:
         r = subprocess.run(["systemctl", "--user", *args], env=_user_env(), capture_output=True, text=True, timeout=30)
         return r.stdout
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as e:
+        config.log.warning("systemctl --user %s didn't run: %s", " ".join(args), e)
         return ""
 
 

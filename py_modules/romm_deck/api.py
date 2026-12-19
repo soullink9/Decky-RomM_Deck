@@ -32,6 +32,32 @@ MAX_FETCH = 64 * 1024 * 1024        # a small file held in memory: cover art, a 
 DISK_MARGIN = 512 * 1024 * 1024     # a download always leaves this much of the disk free
 
 
+# What RomM means when it refuses this device's token (401: it doesn't know the token any more, because it
+# expired, was revoked or deleted; 403: the token works but lacks a permission), in words for the panel.
+_REFUSED = {
+    401: "RomM no longer accepts this device (its token expired or was revoked). Disconnect and pair again.",
+    403: "RomM won't let this device do that: its token is missing a permission. Disconnect and pair again.",
+}
+
+
+def _unreachable(reason):
+    """Why RomM couldn't be reached, in words for the panel."""
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return (f"RomM's HTTPS certificate isn't trusted ({reason.verify_message}). "
+                "If it's self-signed, use RomM's http:// address on your home network instead.")
+    return f"Can't reach RomM: {reason}"
+
+
+def valid_address(url):
+    """True for an address the plugin can talk to: http:// or https://, a server name, a valid port."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        u.port  # (raises ValueError for a port that isn't a number from 0 to 65535)
+    except ValueError:
+        return False
+    return u.scheme in ("http", "https") and bool(u.hostname) and not u.username and not u.query and not u.fragment
+
+
 def _origin(url):
     """(scheme, host, port) of an address, with the default port filled in."""
     u = urllib.parse.urlsplit(url)
@@ -110,9 +136,11 @@ class RomM:
             return self._opener.open(req, timeout=timeout or self.timeout)
         except urllib.error.HTTPError as e:
             detail = e.read(4096).decode(errors="ignore")[:200]
+            if self.token and e.code in _REFUSED:
+                raise RomMError(_REFUSED[e.code], e.code) from None
             raise RomMError(f"RomM said {e.code}: {detail}", e.code) from None
         except urllib.error.URLError as e:
-            raise RomMError(f"Can't reach RomM: {e.reason}") from None
+            raise RomMError(_unreachable(e.reason)) from None
 
     @staticmethod
     def _read(r, limit, what="RomM's answer"):

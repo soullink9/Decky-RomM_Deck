@@ -13,7 +13,7 @@ import time
 
 import decky
 from romm_deck import autoload, config, library, metadata, motion, presets, saves, session, systems
-from romm_deck.api import RomM, RomMError
+from romm_deck.api import RomM, RomMError, valid_address
 
 config.log = decky.logger  # shared code logs into Decky's plugin log
 
@@ -72,9 +72,13 @@ class Plugin:
 
     async def connect(self, url, code_or_token):
         """Accepts a pairing code from RomM's web UI, or a client token (rmm_...)."""
-        url = url.strip().rstrip("/")
-        if not url.startswith("http"):
+        url = url.strip()
+        if "://" not in url:
             url = "https://" + url
+        if not valid_address(url):
+            return {"ok": False, "error": "That isn't a server address. Enter it like http://192.168.1.10:8080 "
+                                          "or https://romm.example.com"}
+        url = url.rstrip("/")
         code_or_token = code_or_token.strip()
         try:
             client = RomM(url)

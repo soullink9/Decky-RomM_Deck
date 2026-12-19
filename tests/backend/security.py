@@ -1,6 +1,6 @@
 """The safety checks added after the security review (0.5.8), then disconnecting."""
 from backend.harness import *
-import stat as st_
+import ssl, stat as st_
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from romm_deck import api, saves as S
 
@@ -25,6 +25,9 @@ async def run():
                      "/file": "file:///etc/passwd"}.get(self.path)
             if where:
                 self.send_response(302); self.send_header("Location", where); self.send_header("Content-Length", "0"); self.end_headers()
+                return
+            if self.path == "/forbidden":  # a token without the permission this needs
+                self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
                 return
             body = b'"' + b"x" * 100 + b'"' if self.path == "/big" else b"{}"
             self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
@@ -57,7 +60,41 @@ async def run():
     check(ok and not part.exists(), "a download that doesn't fit on the disk stops, and leaves no partial file")
     check(c.same_server(f"https://127.0.0.1:{romm.server_port}/x") and not c.same_server(f"http://127.0.0.1:{other.server_port}/x")
           and not api.RomM("https://romm.lan").same_server("http://romm.lan/x"), "same_server: http->https upgrade only")
+    try:
+        c.get("/forbidden"); msg = ""
+    except api.RomMError as e:
+        msg = str(e)
+    check("missing a permission" in msg and "pair again" in msg, f"a token without a permission: said so in words: {msg}")
     romm.shutdown(); other.shutdown()
+
+    # a token RomM no longer accepts (expired or revoked): the panel says to pair again
+    good = config.load("settings")
+    config.save("settings", {**good, "token": "rmm_revoked"})
+    e = await P.collections()
+    check("no longer accepts this device" in e.get("error", "") and "pair again" in e["error"], f"a revoked token: pair again: {e}")
+    config.save("settings", good)
+    try:
+        api.RomM(URL).exchange_pair_code("NOT-A-CODE"); msg = ""
+    except api.RomMError as e:
+        msg = str(e)
+    check("pair again" not in msg and "Invalid" in msg, f"a wrong pairing code (no token yet) keeps RomM's own words: {msg}")
+
+    # an HTTPS certificate that isn't trusted: plain words, not Python's
+    cert_error = ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+    cert_error.verify_message = "self-signed certificate"
+    msg = api._unreachable(cert_error)
+    check(msg.startswith("RomM's HTTPS certificate isn't trusted (self-signed certificate)") and "http://" in msg,
+          f"an untrusted certificate is explained: {msg}")
+    check(api._unreachable("timed out") == "Can't reach RomM: timed out", "other network errors keep their reason")
+
+    # the address typed at Connect
+    for url in ("http://", "https://:8080", "ftp://romm.lan", "http://romm.lan:99999", "http://user:pw@romm.lan",
+                "http://romm.lan/?x=1", "http://romm.lan:port"):
+        r = await P.connect(url, "abcd-1234")
+        check(not r["ok"] and "isn't a server address" in r["error"], f"an address that can't work is refused at Connect: {url}")
+    check(all(api.valid_address(u) for u in ("http://192.168.1.10:8080", "https://romm.example.com", "http://romm.lan/romm",
+                                             "http://[::1]:8080")), "real addresses are accepted (with a port, a sub-path, IPv6)")
+    check((await P.status())["connected"], "a refused address leaves the existing connection alone")
 
     # RomM's file names are bare names
     bad = []

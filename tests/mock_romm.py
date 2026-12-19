@@ -91,7 +91,7 @@ class H(BaseHTTPRequestHandler):
 
     def authed(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
-            self.send(403, {"detail": "Forbidden"})
+            self.send(401, {"detail": "Not authenticated"})  # (RomM's answer to a token it doesn't know)
             return False
         return True
 

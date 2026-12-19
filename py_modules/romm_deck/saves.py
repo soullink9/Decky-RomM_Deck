@@ -194,8 +194,13 @@ def remember_session(rom_id, game, before, after):
             if before.get(key) == stat or label not in kind_of:
                 continue  # unchanged, or not in a folder we watch
             known = entry["files"][kind_of[label]]
-            if key not in known and _could_be_save(key, _path(where, key), game):
+            if key in known:
+                continue
+            if _could_be_save(key, _path(where, key), game):
                 known.append(key)
+            else:
+                config.log.info("%s changed while %s ran, but isn't counted as its save "
+                                "(a game file, or named after another game)", key, game.get("name", rom_id))
 
 
 def _could_be_save(key, path, game):

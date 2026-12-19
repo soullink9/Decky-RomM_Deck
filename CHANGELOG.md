@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- When RomM stops accepting the handheld's token (it expired or was revoked), the panel now says "RomM no longer
+  accepts this device. Disconnect and pair again." instead of "RomM said 401". A token missing a permission says
+  so too.
+- An HTTPS certificate the handheld doesn't trust (usually a self-signed one) is explained in plain words, with
+  what to do, instead of Python's SSL message. Certificates were, and still are, always checked.
+- **Connect** refuses an address that can't work (no server name, a port that isn't a number, a scheme other than
+  `http://` or `https://`) and says how to type it. An address without `http` in front still gets `https://`,
+  now also when the server's name itself starts with "http".
+- The logs say more: when `systemctl` can't run while a controller preset turns the motion server on or off, and
+  when a file changed during a game but isn't counted as its save, with why.
+
+### Maintenance
+
+- The backend test is split into one module per area in `tests/backend/`; `tests/test_plugin.py` runs them in order.
+
 ## 0.5.14 (2026-12-14)
 
 ### Maintenance

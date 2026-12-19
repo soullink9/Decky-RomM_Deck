@@ -22,6 +22,15 @@ Check the handheld can reach RomM's address (open it in Steam's browser). Use th
 it in a browser, including `http://` and the port if RomM isn't on 443. Pairing codes expire after 60 seconds:
 make a new one if pairing fails.
 
+**"RomM no longer accepts this device".**
+The token expired or was deleted in RomM's web UI. Press **Disconnect** on the home page, then pair again with
+a new code. "Its token is missing a permission" means the token works but can't do that one thing: give it the
+permissions in [Installation](Installation.md#the-romm-token), or make a new token, and pair again.
+
+**"RomM's HTTPS certificate isn't trusted".**
+RomM uses a certificate the handheld doesn't trust, usually a self-signed one. Use RomM's `http://` address on
+your home network instead, or give RomM a certificate from a public authority (for example Let's Encrypt).
+
 **A game I already have doesn't show as on this PC.**
 Run **On this PC → Find games already on this PC**. If it still isn't found, the file's name is too different
 from RomM's, or two files could be the same game, in which case the plugin won't guess. Rename the file to
