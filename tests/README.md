@@ -5,7 +5,7 @@ script that prints `PASS` or `FAIL` per check and exits non-zero if anything fai
 
 | Script | What it checks |
 |---|---|
-| `test_plugin.py` | The whole backend, through the real `Plugin` class in `main.py` |
+| `test_plugin.py` | The whole backend, through the real `Plugin` class in `main.py` (its steps are in `backend/`) |
 | `test_motion.py` | The motion sensor readers, calibration and the DSU motion server |
 | `test_release.py` | The release scripts in `scripts/`: notes, zip check, the Decky store (merged with a fake official store), publishing to a fake Gitea server |
 | `test_cards.mjs` | Making and taking over Steam cards (`src/cards.ts`) |
@@ -14,6 +14,10 @@ script that prints `PASS` or `FAIL` per check and exits non-zero if anything fai
 
 Helpers:
 
+- `backend/`: the steps of `test_plugin.py`, one module per area (downloads, save sync, game pages, Steam cards,
+  removing games, controller presets, running games, security). `backend/harness.py` builds the fake home and
+  loads the plugin; the other modules each have a `run()`. They run in the order `test_plugin.py` lists them, as
+  one story: each step uses the games and saves the steps before it left, so one can't run on its own.
 - `mock_romm.py`: a fake RomM server with a small library, collections, saves, states, firmware and the
   signed-in user. `test_plugin.py` starts it on a free port of `127.0.0.1`.
   The motion tests also use a free port (`ROMM_DECK_DSU_PORT`) instead of 26760, so two runs at once on one

@@ -334,7 +334,8 @@ These files are bookkeeping: the saves themselves live in the emulators' folders
 installed beyond the build's own packages. The backend test builds a
 fake home folder with a fake EmuDeck install and fake emulators (shell scripts that write save files),
 starts a fake RomM server (`tests/mock_romm.py`), and drives the real `Plugin` class through downloads,
-launches, syncs, conflicts, removals and presets, checking the files on disk at every step. The
+launches, syncs, conflicts, removals and presets, checking the files on disk at every step (one module per
+area in `tests/backend/`). The
 emulator configuration excerpts in `tests/fixtures/` are shaped like EmuDeck's defaults.
 
 The stand-ins can't prove the plugin works inside real Steam and Decky, so try changes on a handheld too.
