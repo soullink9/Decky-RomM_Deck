@@ -10,6 +10,16 @@ async def run():
     check(config.SETTINGS_DIR == HOME / "homebrew/settings/romm-deck", f"settings dir resolved from plugin location ({config.SETTINGS_DIR})")
     r = await P.connect(URL, "WRONG-CODE"); check(not r["ok"] and "Invalid" in r["error"], f"bad pairing code rejected: {r}")
     r = await P.connect(URL, "abcd-1234"); check(r["ok"], "pairing code exchanged for token")
+    check(r.get("version") == "5.5.2" and "warning" not in r, f"a tested RomM version: no warning ({r})")
+    from romm_deck import api
+    for version, says in (("4.8.1", "older"), ("6.0.0", "newer"), ("5.6.0-beta.1", "newer")):
+        M.VERSION[0] = version
+        r = await P.connect(URL, "abcd-1234")
+        check(r["ok"] and says in r.get("warning", "") and version in r["warning"],
+              f"RomM {version}: still connects, with a warning that it's {says} than tested ({r.get('warning')})")
+    for version in ("development", "", "5.4.1"):
+        check(api.version_warning(version) == "", f"no warning for RomM version {version!r}")
+    M.VERSION[0] = "5.5.2"
     check((await P.status())["connected"], "status connected")
     cols = await P.collections(); check([c["name"] for c in cols] == ["Favorites", "Recently added"], f"collections: {cols}")
     roms = await P.roms("collection", 10); check(len(roms) == 7 and not roms[0]["installed"], "collection roms listed")

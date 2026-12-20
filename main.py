@@ -9,11 +9,12 @@ loop, which every plugin shares, never blocks.
 import asyncio
 import json
 import os
+import threading
 import time
 
 import decky
 from romm_deck import autoload, config, library, metadata, motion, presets, saves, session, systems
-from romm_deck.api import RomM, RomMError, valid_address
+from romm_deck.api import DownloadCancelled, DownloadInterrupted, RomM, RomMError, valid_address, version_warning
 
 config.log = decky.logger  # shared code logs into Decky's plugin log
 
@@ -40,6 +41,7 @@ class Plugin:
         config.secure_stores()  # the token in settings.json is for this user's eyes only
         self.downloading = {}  # rom_id -> percent
         self.download_names = {}  # rom_id -> what the home page calls it while it downloads
+        self.download_stops = {}  # rom_id -> threading.Event that cancels its download
         self._cover_failed = set()  # games whose missing cover was already logged
         self.loop.create_task(self.game_closed())  # a game left unfinished by a crash or power-off
         if not self._notes:
@@ -91,7 +93,14 @@ class Plugin:
         except RomMError as e:
             return {"ok": False, "error": str(e)}
         config.save("settings", {**config.load("settings"), "url": url, "token": token})
-        return {"ok": True}
+        try:
+            version = await asyncio.to_thread(client.version)
+        except RomMError as e:  # (RomM not saying isn't a reason to refuse: connecting worked)
+            decky.logger.info("RomM didn't say its version: %s", e)
+            return {"ok": True}
+        decky.logger.info("Connected to RomM %s", version)
+        warning = version_warning(version)
+        return {"ok": True, "version": version, **({"warning": warning} if warning else {})}
 
     async def disconnect(self):
         """Forget the RomM server and token. Other settings, and every game on the PC, stay."""
@@ -292,6 +301,8 @@ class Plugin:
             "playable": bool(local and local.get("launch")),
             "app_id": local.get("app_id") if local else None,
             "downloading": self.downloading.get(rom_id),
+            # an interrupted download that can continue: how much of it is here (bytes)
+            "partial_bytes": 0 if local else library.partial_bytes(rom_id),
             "extras": len(library.extra_files(r)),  # Switch updates & DLC in RomM
             "extras_on_pc": sum(1 for p in (local or {}).get("extras", []) if os.path.isfile(p)),
             "extras_dir": str(library.extras_dir() or ""),
@@ -350,6 +361,7 @@ class Plugin:
         if rom_id not in self.downloading:
             self.downloading[rom_id] = 0
             self.download_names[rom_id] = name or f"RomM game #{rom_id}"
+            self.download_stops[rom_id] = threading.Event()
             self.loop.create_task(self._download(rom_id))
 
     async def download_extras(self, rom_id, name=""):
@@ -358,7 +370,20 @@ class Plugin:
         if rom_id not in self.downloading:
             self.downloading[rom_id] = 0
             self.download_names[rom_id] = f"{name or f'RomM game #{rom_id}'} (updates & DLC)"
+            self.download_stops[rom_id] = threading.Event()
             self.loop.create_task(self._download(rom_id, extras_only=True))
+
+    async def cancel_download(self, rom_id):
+        """Stop a game's download (it ends with a 'downloaded' event saying it was cancelled).
+        The partial file is deleted; files of a multi-file game that had already finished stay."""
+        stop = self.download_stops.get(rom_id) or self.download_stops.get(library.resolve(rom_id))
+        if stop:
+            stop.set()
+        return bool(stop)
+
+    async def discard_partial(self, rom_id):
+        """Delete what an interrupted download of a game left, so it starts from nothing next time."""
+        await asyncio.to_thread(library.discard_partial, library.resolve(rom_id))
 
     # ---------- settings ----------
 
@@ -391,22 +416,33 @@ class Plugin:
                 last_percent = self.downloading[rom_id] = percent
                 asyncio.run_coroutine_threadsafe(decky.emit("progress", rom_id, percent), self.loop)
 
+        stop = self.download_stops.setdefault(rom_id, threading.Event())
         try:
             client = RomM.from_settings()
             if extras_only:
-                n = await asyncio.to_thread(library.download_extras, client, rom_id, progress)
+                n = await asyncio.to_thread(library.download_extras, client, rom_id, progress, stop)
                 name = library.installed()[str(rom_id)]["name"]
                 await decky.emit("downloaded", rom_id, {"ok": True, "name": name, "playable": False, "extras": n})
                 return
-            game = await asyncio.to_thread(library.install, client, rom_id, progress)
+            game = await asyncio.to_thread(library.install, client, rom_id, progress, stop)
             await decky.emit("downloaded", rom_id, {"ok": True, "name": game["name"], "playable": bool(game["launch"]),
                                                     "extras": len(game.get("extras", []))})
+        except DownloadCancelled:
+            decky.logger.info("Download of rom %s cancelled", rom_id)
+            await decky.emit("downloaded", rom_id, {"ok": False, "cancelled": True, "error": "Download cancelled"})
         except Exception as e:  # report anything to the panel instead of failing silently
-            decky.logger.exception("Download of rom %s failed", rom_id)
-            await decky.emit("downloaded", rom_id, {"ok": False, "error": str(e)})
+            if isinstance(e, DownloadInterrupted):  # (no bug to trace: the network or RomM went away)
+                decky.logger.warning("Download of rom %s failed: %s", rom_id, e)
+            else:
+                decky.logger.exception("Download of rom %s failed", rom_id)
+            error = str(e)
+            if isinstance(e, DownloadInterrupted) and library.partial_bytes(rom_id):
+                error += ". Press Download again to continue from where it stopped."
+            await decky.emit("downloaded", rom_id, {"ok": False, "error": error})
         finally:
             self.downloading.pop(rom_id, None)
             self.download_names.pop(rom_id, None)
+            self.download_stops.pop(rom_id, None)
 
     async def uninstall(self, rom_id):
         """Final save sync, check RomM has every save, then delete saves, game and Steam card.

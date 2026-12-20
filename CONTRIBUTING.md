@@ -38,7 +38,7 @@ tests/                   the tests, a fake RomM server and emulator config fixtu
 scripts/                 release helpers both CI systems use: version check and notes, zip check, Gitea publish,
                          and the self-hosted Decky store
 .gitea/                  the test and release workflows for the Gitea runner (the main copy)
-.github/                 the bug-report form and GitHub's release workflow (the public copy)
+.github/                 the bug-report form and GitHub's test and release workflows (the public copy)
 ```
 
 [ARCHITECTURE.md](ARCHITECTURE.md#repository-layout) describes every file.
@@ -68,7 +68,8 @@ You need Node.js, [pnpm](https://pnpm.io) and Python 3.10 or newer (`npm install
 - `tests/test_links.mjs`: which web pages the frontend agrees to open.
 
 On Gitea, every push runs the same suites (`.gitea/workflows/test.yml`): the backend on Python 3.10, the frontend
-and the zip on Node 26.
+and the zip on Node 26. On GitHub, every push and pull request runs them too (`.github/workflows/test.yml`), so a
+pull request sent there shows its results.
 
 The tests can't prove the plugin works inside real Steam and Decky, so try a change on a handheld too.
 See [tests/README.md](tests/README.md).

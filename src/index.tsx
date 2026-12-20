@@ -22,7 +22,7 @@ type Rom = { id: number; name: string; platform: string; installed: boolean; cov
 /** A game's own page: everything the panel shows about it, including its controller preset. */
 type Game = Rom & {
   platform_id: number; size_mb: number; playable: boolean; app_id: number | null; downloading: number | null;
-  extras: number; extras_on_pc: number; extras_dir: string;
+  extras: number; extras_on_pc: number; extras_dir: string; partial_bytes: number;
   syncs: boolean; saves: { ok: boolean; at: number; error: string } | null;
   about: { developers: string[]; release_date: number | null };
   preset: { platform: string; label: string; about: string; motion: boolean; on: boolean; calibrated: boolean; last: string } | null;
@@ -44,7 +44,7 @@ type SavesResult = { ok: boolean; error?: string; up?: number; down?: number; ot
 /** The backend's methods (main.py), typed. Names match the Python methods. */
 const api = {
   status: callable<[], { connected: boolean; url: string }>("status"),
-  connect: callable<[url: string, code: string], { ok: boolean; error?: string }>("connect"),
+  connect: callable<[url: string, code: string], { ok: boolean; error?: string; version?: string; warning?: string }>("connect"),
   disconnect: callable("disconnect"),
   collections: callable<[], Collection[] | Err>("collections"),
   platforms: callable<[], Collection[] | Err>("platforms"),
@@ -53,6 +53,8 @@ const api = {
   scan: callable<[], { found: number; relinked: string[]; lost: string[] } | Err>("scan"),
   game: callable<[id: number], Game | Err>("game"),
   download: callable<[id: number, name: string]>("download"),
+  cancelDownload: callable<[id: number], boolean>("cancel_download"),
+  discardPartial: callable<[id: number]>("discard_partial"),
   downloads: callable<[], Download[]>("downloads"),
   uninstall: callable<[id: number], { ok: boolean; error?: string; app_id?: number | null; deleted?: string[]; kept?: string[] }>("uninstall"),
   bios: callable<[platformId: number], { ok: boolean; count: number } | Err>("bios"),
@@ -110,8 +112,10 @@ function Setup({ onDone }: { onDone: () => void }) {
     setMsg("Connecting…");
     const r = await api.connect(url, code);
     setCode("");  // a code works once and a token shouldn't linger on screen: either way, it's done with
-    if (r.ok) onDone();
-    else setMsg(r.error || "Couldn't connect");
+    if (r.ok) {
+      if (r.warning) toast("Connected to RomM", r.warning);  // a version RomM Deck hasn't been tested with
+      onDone();
+    } else setMsg(r.error || "Couldn't connect");
   };
   return (
     <PanelSection title="Connect to RomM">
@@ -506,7 +510,11 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
   useEffect(() => {
     refresh();
     const onProgress = addEventListener("progress", (id: number, pct: number) => id === view.id && setProgress(pct));
-    const onDone = addEventListener("downloaded", (id: number) => { if (id === view.id) setTimeout(refresh, 1500); });
+    const onDone = addEventListener("downloaded", (id: number) => {
+      if (id !== view.id) return;
+      setProgress(null); setBusy("");
+      setTimeout(refresh, 1500);
+    });
     const onStep = addEventListener("calibration", (text: string) => setCalibration(text));
     return () => {
       removeEventListener("progress", onProgress); removeEventListener("downloaded", onDone);
@@ -543,7 +551,7 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
   if (isErr(game)) return <PanelSection><PanelSectionRow><Field description={game.error} /></PanelSectionRow></PanelSection>;
 
   const year = game.about?.release_date ? String(new Date(game.about.release_date * 1000).getUTCFullYear()) : "";
-  const size = game.size_mb >= 1024 ? `${(game.size_mb / 1024).toFixed(1)} GB` : `${game.size_mb} MB`;
+  const size = sizeText(game.size_mb);
   const [stateText, stateColor] = gameState(game, view, progress !== null);
 
   return (
@@ -567,14 +575,30 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
           </div>
         </PanelSectionRow>
         {progress !== null && <PanelSectionRow><Progress percent={progress} /></PanelSectionRow>}
+        {progress !== null && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={busy === "cancel"}
+              onClick={async () => { setBusy("cancel"); await api.cancelDownload(game.id); }}>
+              <Label icon="close">{busy === "cancel" ? "Cancelling…" : "Cancel download"}</Label>
+            </ButtonItem>
+          </PanelSectionRow>
+        )}
       </PanelSection>
 
       {(game.installed || progress === null) && (
         <PanelSection title="Play">
           {!game.installed && progress === null && (
             <PanelSectionRow>
-              <ButtonItem layout="below" onClick={() => { setProgress(0); api.download(game.id, game.name); }}>
-                <Label icon="download">Download</Label>
+              <ButtonItem layout="below" onClick={() => { setProgress(0); api.download(game.id, game.name); }}
+                description={game.partial_bytes > 0 ? `${sizeText(game.partial_bytes / 1048576)} of it is already here from a download that was cut off` : undefined}>
+                <Label icon="download">{game.partial_bytes > 0 ? "Continue download" : "Download"}</Label>
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+          {!game.installed && progress === null && game.partial_bytes > 0 && (
+            <PanelSectionRow>
+              <ButtonItem layout="below" disabled={!!busy} onClick={() => run("discard", () => api.discardPartial(game.id))}>
+                <Label icon="trash">Delete the unfinished download</Label>
               </ButtonItem>
             </PanelSectionRow>
           )}
@@ -749,6 +773,11 @@ function Downloads({ go, back }: { go: (p: Page) => void; back: Page }) {
   );
 }
 
+/** A size in MB as the panel writes it: "700 MB", "4.2 GB". */
+function sizeText(mb: number): string {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
 /** A download bar sized to the menu (Steam's own one runs past the right edge in here). */
 function Progress({ percent, label }: { percent: number; label?: string }) {
   return (
@@ -879,7 +908,8 @@ export default definePlugin(() => {
 
   // Lives as long as the plugin (not just while the panel is open), so a download
   // that finishes after you close the menu still gets its Steam card.
-  const onDownloaded = addEventListener("downloaded", async (id: number, r: { ok: boolean; name?: string; playable?: boolean; error?: string; extras?: number }) => {
+  const onDownloaded = addEventListener("downloaded", async (id: number, r: { ok: boolean; cancelled?: boolean; name?: string; playable?: boolean; error?: string; extras?: number }) => {
+    if (r.cancelled) return toast("Download cancelled", "Nothing of it was kept");
     if (!r.ok) return toast("Download failed", r.error || "");
     if (r.playable) { await addCard(id); refreshSteamPages(); }
     const extras = r.extras ? ` (${r.extras} updates/DLC in their own folder)` : "";

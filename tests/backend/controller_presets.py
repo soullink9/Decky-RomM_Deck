@@ -254,9 +254,23 @@ async def run():
             return PR._dolphin_check(proc.pid)
         finally:
             stop_all(proc)
+    rfkill = FAKE / "rfkill/rfkill0"; rfkill.mkdir(parents=True); PR.RFKILL = rfkill.parent
+    for k, v in (("type", "bluetooth"), ("name", "hci0"), ("soft", "0"), ("hard", "0")): (rfkill / k).write_text(v + "\n")
+    hid_device("hidraw3", "0005:0000057E:00000330")  # a Wii Remote Plus on Bluetooth
+    os.environ.update(XDG_CURRENT_DESKTOP="gamescope", ROMM_TEST_SECRET="hunter2")
+    before = len(log_records)
     result = checked(fake_dolphin(real, hold=True))
+    del os.environ["XDG_CURRENT_DESKTOP"], os.environ["ROMM_TEST_SECRET"]
     check(result == (True, "Dolphin is using real Wii Remotes and has the USB sensor open"),
           f"Dolphin started with the setting and holding the sensor: confirmed ({result})")
+    logged = "\n".join(r.getMessage() for r in log_records[before:])
+    check("'XDG_CURRENT_DESKTOP': 'gamescope'" in logged and "hunter2" not in logged and "ROMM_TEST_SECRET" not in logged,
+          "launch.log gets Dolphin's session variables, and nothing outside the short list")
+    check("hci0 soft-blocked=0 hard-blocked=0" in logged and "session: " in logged,
+          "…the Bluetooth radio's state, and whether it's Game Mode")
+    check(f"{dev}/hidraw3: test (0000057E:00000330) on Bluetooth" in logged and f"{dev}/hidraw2: test" in logged
+          and "on USB" in logged and "hidraw0" not in logged,
+          "…and every Nintendo device (Bluetooth remote, USB sensor) with its driver and who has it open, nothing else")
     os.mkfifo(FAKE / "wait")  # the fake Steam waits on this, so it has no child of its own holding the sensor too
     other = subprocess.Popen([str(steam_program), "-c", f'exec 3<"{sensor}"; exec 4<>"{FAKE / "wait"}"; read x <&4'],
                              start_new_session=True)

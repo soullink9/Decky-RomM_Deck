@@ -84,6 +84,7 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 | `.gitea/workflows/test.yml` | Runs every test on each push to Gitea (backend on Python 3.10, frontend and zip on Node 26), with no actions downloaded from GitHub |
 | `.gitea/workflows/release.yml` | Publishes a release on Gitea (Run workflow button, or a pushed version tag) and adds it to the Decky store; its tag then reaches GitHub through the push mirror |
 | `.gitea/workflows/store.yml` | Every hour: refreshes the Decky store on the `store` branch with the official listing, and lists each release once GitHub has it |
+| `.github/workflows/test.yml` | Runs the same tests on GitHub on each push and pull request (read-only token, no secrets), so pull requests there get results |
 | `.github/workflows/release.yml` | Publishes the same release on GitHub when a version tag arrives there (or from its own Run workflow button) |
 | `scripts/release_notes.py` | Shared by both release workflows: checks the version, gives the release's title, writes the notes (with the zip's install-from-URL address on GitHub) from CHANGELOG.md |
 | `scripts/update_decky_store.sh` | Fetches the `store` branch, updates it (a release, or a refresh) and pushes it back, retrying if it moved meanwhile |
@@ -100,6 +101,8 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 
 1. The user enters RomM's address and a pairing code from RomM's web UI. `Plugin.connect` swaps the code
    for a client token (`/api/client-tokens/exchange`), checks it works, and saves both in `settings.json`.
+   It then asks RomM's version (`/api/heartbeat`) and, if it's outside `api.TESTED_FROM`..`TESTED_BEFORE`,
+   the panel shows a warning; connecting never depends on it.
 2. Browsing calls `collections`, `platforms` and `roms`. Each list of games is checked against
    `Emulation/roms` on the way out (`library.find_existing`), so games that were already on the PC (copied
    by hand, or by another tool) show as "on this PC" and join `installed.json`.
@@ -115,6 +118,11 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 2. `install` downloads into `Emulation/roms/<folder>` under a temporary name, unpacks zips the emulator
    can't read itself, and records the game in `installed.json`. Switch updates and DLC go to their own
    folder (the one Ryujinx loads them from), not `roms/switch`.
+   `RomM.download` retries a cut-off transfer (`RETRY_WAITS`) with a `Range` request when the file is one file
+   on RomM's disk (`resume=True`: a single-file game, or one file of a Switch game by its id), and keeps the
+   partial file for a later try, listed in `partials.json` with RomM's ETag or Last-Modified for `If-Range`.
+   Multi-file games come as a zip RomM builds as it sends it, so those always start over. `Plugin.cancel_download`
+   sets the download's `threading.Event`, which stops it between chunks (and between files while unpacking).
 3. The frontend listens for `downloaded` for as long as the plugin is loaded (not just while the panel is
    open) and makes the Steam card (`cards.addCard`): the command comes from the backend
    (`library.shortcut`: `python3 romm_launch.py <rom id>`), then the cover art and Steam collection.

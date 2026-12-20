@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 from . import config, metadata, saves, systems
-from .api import check_free_space
+from .api import DownloadCancelled, check_free_space, forget_partial, partial_size
 
 RYUJINX_SYSTEM_DIRS = [
     config.HOME / ".var/app/io.github.ryubing.Ryujinx/config/Ryujinx/system",  # Ryubing flatpak
@@ -97,13 +97,14 @@ def _same_game(candidates, old):
     return same_name[0] if len(same_name) == 1 else None
 
 
-def install(client, rom_id, progress=None):
-    """Download a rom into its EmuDeck folder. Returns the installed.json entry."""
+def install(client, rom_id, progress=None, stop=None):
+    """Download a rom into its EmuDeck folder. Returns the installed.json entry.
+    `stop`: a threading.Event that cancels the download (RomM.download)."""
     with _downloading(rom_id):
-        return _install(client, rom_id, progress)
+        return _install(client, rom_id, progress, stop)
 
 
-def _install(client, rom_id, progress=None):
+def _install(client, rom_id, progress=None, stop=None):
     """install(), once nothing else is downloading this game."""
     rom = client.rom(rom_id)
     system = systems.for_rom(rom)
@@ -113,11 +114,14 @@ def _install(client, rom_id, progress=None):
 
     multi = rom.get("has_multiple_files")
     if multi and extra_files(rom) and extras_dir():  # Switch: updates & DLC go to their own folder
-        return _install_split(client, rom, folder, progress)
+        return _install_split(client, rom, folder, progress, stop)
 
     fs_name = bare_name(rom["fs_name"])
     tmp = folder / f".romm-{rom_id}.part"
-    client.download(f"/api/roms/{rom_id}/content/{urllib.parse.quote(fs_name)}", tmp, progress)
+    # A single file can continue where an interrupted download stopped; a multi-file game can't,
+    # because RomM builds its zip as it sends it, so the bytes may not line up the next time.
+    client.download(f"/api/roms/{rom_id}/content/{urllib.parse.quote(fs_name)}", tmp, progress,
+                    resume=not multi, stop=stop)
 
     # RomM sends multi-file games (multi-disc, PS3 folders...) as one zip with an .m3u.
     # Single zipped roms are unpacked too, unless the emulator reads zips itself.
@@ -136,7 +140,7 @@ def _install(client, rom_id, progress=None):
         _remove_path(dest)
     if unzip and zipfile.is_zipfile(tmp):
         try:
-            safe_extract(tmp, dest)
+            safe_extract(tmp, dest, stop)
         except BaseException:
             shutil.rmtree(dest, ignore_errors=True)  # (a folder this download just made)
             raise
@@ -176,10 +180,11 @@ def bare_name(name, what="file name"):
 MAX_UNPACKED = 1024 ** 4  # a zip that says it holds more than 1 TB is broken, whatever the disk has
 
 
-def safe_extract(zip_path, dest):
+def safe_extract(zip_path, dest, stop=None):
     """Unpack a zip from RomM into the new folder `dest`, checking every entry first: no absolute
     paths, no "..", no links or device files, no name twice, nothing landing outside `dest`, and the
-    whole unpacked size must fit on the disk. Any problem stops it before anything is written."""
+    whole unpacked size must fit on the disk. Any problem stops it before anything is written.
+    `stop`: a threading.Event; once set, unpacking stops between files (DownloadCancelled)."""
     dest = Path(dest)
     with zipfile.ZipFile(zip_path) as z:
         entries, seen, total = [], set(), 0
@@ -205,6 +210,8 @@ def safe_extract(zip_path, dest):
         check_free_space(dest, total)
         root = dest.resolve()
         for info, name in entries:
+            if stop is not None and stop.is_set():
+                raise DownloadCancelled()
             target = (root / name).resolve()
             if target != root and not target.is_relative_to(root):
                 raise ValueError(f"The download has a file that would land outside its folder: {name!r}")
@@ -249,7 +256,7 @@ def extra_files(rom):
     return [f for f in rom.get("files") or [] if f.get("category") in EXTRA_KINDS]
 
 
-def _install_split(client, rom, folder, progress):
+def _install_split(client, rom, folder, progress, stop=None):
     """A Switch game with updates/DLC: the game file into roms/switch, the rest into extras_dir()."""
     game_files = _game_files(rom)
     if not game_files:
@@ -261,13 +268,13 @@ def _install_split(client, rom, folder, progress):
             problem = _not_this_game(dest, rom["id"])
             if problem:
                 raise ValueError(f"Not downloaded: {dest.name} is already there and {problem}")
-        _download_file(client, rom, f, dest, overall.update)
+        _download_file(client, rom, f, dest, overall.update, stop)
         overall.file_done(f)
     with config.editing("installed") as games:
         before = games.get(str(rom["id"])) or {}
         kept = {k: before[k] for k in ("extras", "extras_dir") if k in before}  # (downloaded again: still its own)
         games[str(rom["id"])] = {**_entry(rom, folder / game_files[0]["file_name"]), **kept}
-    _get_extras(client, rom, overall)
+    _get_extras(client, rom, overall, stop)
     return installed()[str(rom["id"])]
 
 
@@ -291,16 +298,34 @@ class _OverallProgress:
         self.finished += f["file_size_bytes"]
 
 
-def download_extras(client, rom_id, progress=None):
+def download_extras(client, rom_id, progress=None, stop=None):
     """Get a game's updates and DLC (for a game that's already on the PC). Returns how many."""
     with _downloading(rom_id):
         rom = client.rom(rom_id)
         if str(rom_id) not in installed():
             raise ValueError("Download the game first")
-        return _get_extras(client, rom, _OverallProgress(progress, extra_files(rom)))
+        return _get_extras(client, rom, _OverallProgress(progress, extra_files(rom)), stop)
 
 
-def _get_extras(client, rom, overall):
+def _partials(rom_id):
+    """The partial downloads of a game that can continue: its own file, or files of a multi-file game."""
+    name = re.compile(rf"\.romm-{int(rom_id)}(-\d+)?\.part")
+    return [Path(p) for p in config.load("partials") if name.fullmatch(Path(p).name)]
+
+
+def partial_bytes(rom_id):
+    """How much of an interrupted download of this game is already on the PC, ready to continue."""
+    return sum(partial_size(p) for p in _partials(rom_id))
+
+
+def discard_partial(rom_id):
+    """Delete what an interrupted download of this game left, so the next one starts from nothing."""
+    for p in _partials(rom_id):
+        forget_partial(p)
+        config.log.info("Deleted the partial download %s", p)
+
+
+def _get_extras(client, rom, overall, stop=None):
     """Download a game's updates and DLC into extras_dir(), skipping files already there in full,
     and remember the ones this game downloaded on its entry (so Remove deletes them too).
     A file that was already in the folder, and isn't one this game downloaded before, is never
@@ -323,7 +348,7 @@ def _get_extras(client, rom, overall):
             overall.file_done(f)
             continue
         if not full:
-            _download_file(client, rom, f, dest, overall.update)
+            _download_file(client, rom, f, dest, overall.update, stop)
         overall.file_done(f)
         saved.append(str(dest))
     with config.editing("installed") as games:
@@ -334,11 +359,12 @@ def _get_extras(client, rom, overall):
     return len(saved) + there
 
 
-def _download_file(client, rom, f, dest, progress):
-    """One file of a multi-file game (RomM sends just that file when asked for its id)."""
+def _download_file(client, rom, f, dest, progress, stop=None):
+    """One file of a multi-file game (RomM sends just that file when asked for its id, straight from
+    its disk, so an interrupted download of it can continue)."""
     tmp = dest.parent / f".romm-{int(rom['id'])}-{int(f['id'])}.part"
     client.download(f"/api/roms/{rom['id']}/content/{urllib.parse.quote(dest.name)}?file_ids={int(f['id'])}",
-                    tmp, progress, timeout=120)
+                    tmp, progress, timeout=120, resume=True, stop=stop)
     tmp.replace(dest)
 
 

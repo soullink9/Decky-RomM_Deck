@@ -52,7 +52,10 @@ The plugin trusts your RomM server with your library, but still checks what it s
 - Zips (multi-disc games, zipped games, zipped saves) are checked entry by entry before anything is unpacked:
   no absolute paths, no `..`, no links or special files, no name twice, nothing landing outside the game's
   folder, and the unpacked size has to fit on the disk.
-- Downloads stop if they wouldn't fit on the disk (with 512 MB to spare). Other answers have size limits too.
+- Downloads stop if they wouldn't fit on the disk (with 512 MB to spare), or if RomM sends more or less than
+  it said it would. Other answers have size limits too.
+- A download that continues after being cut off only appends RomM's file if RomM confirms it's unchanged
+  (its ETag or modification date, with `If-Range`) and sends exactly the missing part; otherwise it starts over.
 - One game downloads once at a time.
 - Buttons on a Steam game page only open your RomM server's pages, RetroAchievements, HowLongToBeat and
   YouTube.
@@ -71,6 +74,7 @@ The plugin trusts your RomM server with your library, but still checks what it s
 | `~/homebrew/settings/romm-deck/controller-status.json` | How the last game with a controller preset went |
 | `~/homebrew/settings/romm-deck/controller-backup.json`, `session-*.json` | A preset or game in progress (emptied or removed after the game) |
 | `~/homebrew/settings/romm-deck/motion-ready.json` | Whether the motion server started, for the game's popup |
+| `~/homebrew/settings/romm-deck/partials.json` | Downloads that were cut off and can continue: where each partial file is, and which RomM file it's part of |
 | `~/homebrew/settings/romm-deck/notify/` | Popups waiting to be shown in Game Mode (removed once shown) |
 | `~/homebrew/settings/romm-deck/*.lock` | Keep two syncs or saves from writing the same file at once (empty) |
 | `~/homebrew/settings/romm-deck/covers/` | Small cover art for the panel (safe to delete) |

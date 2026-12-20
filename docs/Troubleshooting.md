@@ -96,7 +96,11 @@ what Dolphin itself reported (the preset switches on Dolphin's Wii Remote messag
 | *The remote is paired with the system's Bluetooth* | Linux's own Wii Remote driver has it: forget it in Bluetooth settings |
 
 `launch.log` has the details: Dolphin's command line, which programs had each DolphinBar slot open, and every
-Wii Remote message Dolphin wrote.
+Wii Remote message Dolphin wrote. It also describes what Dolphin ran in, to compare a start from Game Mode with
+one from Desktop Mode: whether gamescope (Game Mode) was running, a short list of Dolphin's session variables
+(the names only, for ones that hold addresses), the Dolphin flatpak's device access, whether the Bluetooth radio
+is blocked, and every Nintendo device the system sees (USB or Bluetooth) with its kernel driver and which
+programs have it open. Search `launch.log` for `Wii Remote check:`.
 
 **Installing from a URL stops at "Parsing zip file".**
 Decky got something that isn't the plugin's zip. Use the address in

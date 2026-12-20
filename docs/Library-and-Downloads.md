@@ -33,6 +33,18 @@ your other games. A popup says when it's done.
 - A platform with no emulator set up still downloads; it just gets no Steam card.
 - If a file with the same name is already there and belongs to another game, nothing is overwritten.
 
+**Cancel.** While a game downloads, its page has **Cancel download**. The part downloaded so far is deleted. For
+a game RomM keeps as several files (a Switch game with updates, for example), files that had already finished
+stay.
+
+**Cut-off downloads continue.** If a download breaks part way (the Wi-Fi drops, the handheld goes to sleep,
+RomM restarts), it tries again by itself three times over about a minute, each time asking RomM only for the
+part that's still missing. If it still can't finish, what arrived is kept and the game's page shows
+**Continue download**, which picks up from there; **Delete the unfinished download** throws it away instead.
+RomM only sends "the rest" while its file is unchanged, so a game replaced on RomM in the meantime downloads
+from the start. This works for games RomM keeps as one file, and for each file of a Switch game with updates
+and DLC. Multi-disc and other multi-file games, which RomM zips as it sends them, start over.
+
 ## Switch updates and DLC
 
 RomM labels each file of a Switch game as the game, an update or DLC. The game goes into `roms/switch`,

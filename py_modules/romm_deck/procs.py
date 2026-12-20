@@ -102,6 +102,16 @@ def command_line(pid):
     return [part.decode(errors="replace") for part in raw.split(b"\0") if part]
 
 
+def environment(pid):
+    """The environment variables process `pid` started with ({} if it's gone or not ours to read)."""
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return {}
+    pairs = (part.decode(errors="replace").partition("=") for part in raw.split(b"\0") if part)
+    return {key: value for key, _, value in pairs if key}
+
+
 def name(pid):
     """The process's short name (what `ps` shows), or "" if it's gone."""
     try:

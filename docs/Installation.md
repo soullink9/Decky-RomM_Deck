@@ -7,7 +7,9 @@
   ROG Xbox Ally X with Bazzite.
 - **[EmuDeck](https://www.emudeck.com/)**, set up as usual. The plugin reads EmuDeck's own settings to find your
   `Emulation` folder, wherever it is (internal storage or an SD card).
-- A **[RomM](https://github.com/rommapp/romm)** server the handheld can reach. Developed against RomM 5.4.1.
+- A **[RomM](https://github.com/rommapp/romm)** server the handheld can reach. Developed against RomM 5.4.1 and
+  tested with 5.4 and 5.5. **Connect** still works with other versions, and says when yours is older or newer
+  than that.
 
 ## Installing the plugin
 

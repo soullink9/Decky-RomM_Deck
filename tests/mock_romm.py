@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
 TOKEN = "rmm_testtoken"
+VERSION = ["5.5.2"]  # what /api/heartbeat says
 CLOCK = [datetime(2026, 10, 1, tzinfo=timezone.utc)]
 
 
@@ -63,6 +64,11 @@ UPLOADS = []
 FILES = {}  # file id -> bytes
 FILE_REQUESTS = []
 FAIL_UPLOADS = [False]
+# Interrupted downloads: CUT[key] = bytes to send before dropping the connection (once per entry in the list),
+# where key is the rom id (or "file:<id>" for one file of a multi-file game). RANGES logs the Range headers asked.
+CUT = {}
+RANGES = []
+SLOW = {}  # key -> seconds to wait between 4 KB pieces (a download slow enough to cancel)
 
 
 def parse_multipart(body, ctype):
@@ -89,6 +95,44 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_file(self, key, data):
+        """One file from RomM's disk, the way nginx sends it: an ETag, and Range/If-Range honoured."""
+        import hashlib, time
+        etag = '"' + hashlib.sha1(data).hexdigest()[:16] + '"'
+        asked = self.headers.get("Range")
+        RANGES.append((key, asked, self.headers.get("If-Range")))
+        start = 0
+        m = re.fullmatch(r"bytes=(\d+)-", asked or "")
+        if m and self.headers.get("If-Range") in (None, etag):
+            start = int(m[1])
+            if start >= len(data):
+                self.send_response(416); self.send_header("Content-Range", f"bytes */{len(data)}")
+                self.send_header("Content-Length", "0"); self.end_headers()
+                return
+        body = data[start:]
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("ETag", etag)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(len(body)))
+        if start:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+        self.end_headers()
+        cut = CUT.get(key)
+        if cut:
+            self.wfile.write(body[:cut.pop(0)])
+            self.wfile.flush()
+            self.close_connection = True
+            import socket
+            self.connection.shutdown(socket.SHUT_RDWR)
+            return
+        if key in SLOW:
+            for i in range(0, len(body), 4096):
+                self.wfile.write(body[i:i + 4096]); self.wfile.flush()
+                time.sleep(SLOW[key])
+            return
+        self.wfile.write(body)
+
     def authed(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             self.send(401, {"detail": "Not authenticated"})  # (RomM's answer to a token it doesn't know)
@@ -97,6 +141,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query); p = u.path
+        if p == "/api/heartbeat":  # (no token needed)
+            return self.send(200, {"SYSTEM": {"VERSION": VERSION[0], "GIT_BRANCH": None, "SHOW_SETUP_WIZARD": False}})
         if p.startswith("/assets/romm/resources/roms/"):
             return self.send(200, raw=b"\x89PNG fake", ctype="image/png")
         if not self.authed():
@@ -136,10 +182,12 @@ class H(BaseHTTPRequestHandler):
             f = next(f for f in ROMS[int(m[1])]["files"] if str(f["id"]) == q["file_ids"][0])
             assert unquote(m[2]) == f["file_name"], m[2]
             FILE_REQUESTS.append(f["file_name"])
-            return self.send(200, raw=FILES[f["id"]], ctype="application/octet-stream")
+            return self.send_file(f"file:{f['id']}", FILES[f["id"]])
         if m:
             assert unquote(m[2]) == ROMS[int(m[1])]["fs_name"], m[2]
-            return self.send(200, raw=CONTENT[int(m[1])], ctype="application/octet-stream")
+            if ROMS[int(m[1])].get("has_multiple_files"):  # a zip RomM builds as it sends it: no ranges
+                return self.send(200, raw=CONTENT[int(m[1])], ctype="application/zip")
+            return self.send_file(int(m[1]), CONTENT[int(m[1])])
         if p == "/api/firmware":
             return self.send(200, FIRMWARE.get(int(q["platform_id"][0]), []))
         m = re.fullmatch(r"/api/firmware/(\d+)/content/(.+)", p)

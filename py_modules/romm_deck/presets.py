@@ -283,6 +283,8 @@ def _dolphin_findings(root_pid):
         config.log.warning("Wii Remote check: no Dolphin found under process %s", root_pid)
         return None
     config.log.info("Wii Remote check: Dolphin is process %s, started as %s", pid, args)
+    for line in _wii_surroundings(pid):
+        config.log.info("Wii Remote check: %s", line)
     wanted = [a for a in _dolphin_real_wiimotes_args() if a != "-C"]
     if any(setting not in args for setting in wanted):
         return False, "Dolphin was started without the real Wii Remote setting, so it uses emulated remotes"
@@ -311,6 +313,83 @@ def _dolphin_findings(root_pid):
         return True, ("Dolphin is using real Wii Remotes; it hasn't opened the USB sensor yet "
                       "(press 1+2 on a remote, or the sensor's sync button)")
     return True, "Dolphin is using real Wii Remotes (press 1+2 on each; a DolphinBar has to be in mode 4)"
+
+
+# What's around Dolphin, for launch.log only: what differs between a launch from Game Mode (where real
+# remotes don't connect on some setups) and Desktop Mode (where they do). Only these variables are written
+# out, and only the names of the ones that hold addresses or keys; the log never gets anything secret.
+DOLPHIN_ENV_SHOWN = ("XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION",
+                     "QT_QPA_PLATFORM", "SDL_VIDEODRIVER", "FLATPAK_ID", "container", "SteamDeck",
+                     "SteamGamepadUI", "SteamAppId", "SteamGameId", "ENABLE_GAMESCOPE_WSI", "STEAM_MULTIPLE_XWAYLANDS")
+DOLPHIN_ENV_PRESENT = ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "LD_PRELOAD",
+                       "GAMESCOPE_WAYLAND_DISPLAY", "SDL_GAMECONTROLLERCONFIG")
+NINTENDO_HID = "0000057E"  # Nintendo's vendor id in HID_ID
+BLUETOOTH_BUS = "0005"
+DOLPHIN_FLATPAK = "org.DolphinEmu.dolphin-emu"
+FLATPAK_METADATA = [Path("/var/lib/flatpak/app") / DOLPHIN_FLATPAK / "current/active/metadata",
+                    H / ".local/share/flatpak/app" / DOLPHIN_FLATPAK / "current/active/metadata"]
+FLATPAK_OVERRIDES = [Path("/var/lib/flatpak/overrides") / DOLPHIN_FLATPAK,
+                     H / ".local/share/flatpak/overrides" / DOLPHIN_FLATPAK]
+RFKILL = Path("/sys/class/rfkill")
+
+
+def _wii_surroundings(dolphin_pid):
+    """Lines for launch.log describing what Dolphin runs in: the session (Game Mode or desktop), Dolphin's
+    environment, the flatpak's device access, the Bluetooth radio, and every Nintendo HID device with its
+    driver and who has it open. Read-only; nothing here changes anything."""
+    lines = []
+    env = procs.environment(dolphin_pid)
+    if env:
+        shown = {k: env[k] for k in DOLPHIN_ENV_SHOWN if k in env}
+        present = [k for k in DOLPHIN_ENV_PRESENT if env.get(k)]
+        lines.append(f"Dolphin's environment: {shown}; also set: {present or 'none of ' + str(list(DOLPHIN_ENV_PRESENT))}")
+    else:
+        lines.append("Dolphin's environment couldn't be read")
+    gamescope = [pid for pid in _pids() if procs.name(pid).startswith("gamescope")]
+    lines.append(f"session: {'Game Mode (gamescope is running)' if gamescope else 'desktop (no gamescope process)'}")
+    for path in FLATPAK_METADATA + FLATPAK_OVERRIDES:
+        devices = ini.get_value(path, "Context", "devices") if path.is_file() else None
+        if devices is not None:
+            lines.append(f"flatpak devices in {path}: {devices}")
+    radios = []
+    try:
+        for radio in sorted(RFKILL.iterdir()):
+            if _read(radio / "type") == "bluetooth":
+                radios.append(f"{_read(radio / 'name')} soft-blocked={_read(radio / 'soft')} hard-blocked={_read(radio / 'hard')}")
+    except OSError:
+        pass
+    lines.append(f"Bluetooth radios: {radios or 'none found'}")
+    try:
+        entries = sorted(HIDRAW.iterdir())
+    except OSError:
+        entries = []
+    found = 0
+    for entry in entries:
+        uevent = dict(line.partition("=")[::2] for line in _read(entry / "device" / "uevent").splitlines())
+        bus, _, ids = uevent.get("HID_ID", "").upper().partition(":")
+        if not ids.startswith(NINTENDO_HID):
+            continue
+        found += 1
+        device = DEV / entry.name
+        try:
+            driver = os.path.basename(os.readlink(entry / "device" / "driver"))
+        except OSError:
+            driver = "none"
+        how = {USB_BUS: "USB", BLUETOOTH_BUS: "Bluetooth"}.get(bus, f"bus {bus}")
+        openable = os.access(device, os.R_OK | os.W_OK)
+        lines.append(f"{device}: {uevent.get('HID_NAME', '?')} ({ids}) on {how}, kernel driver {driver}, "
+                     f"{'can' if openable else 'can not'} be opened, open in {procs.holding_open(device) or 'nothing'}")
+    if not found:
+        lines.append("no Nintendo HID devices (no Wii Remote or DolphinBar seen by the system right now)")
+    return lines
+
+
+def _pids():
+    """Every process id on the system right now."""
+    try:
+        return [int(e.name) for e in Path("/proc").iterdir() if e.name.isdigit()]
+    except OSError:
+        return []
 
 
 def check_running(game, emulator_pid, log_file=None, log_start=0):
