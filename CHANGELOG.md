@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.5.15 (2026-12-20)
+
+### Added
+
+- **Downloads that get cut off continue.** If the Wi-Fi drops, the handheld sleeps or RomM restarts part way, the
+  download tries again by itself three times over about a minute, asking RomM only for the part that's missing.
+  If it still can't finish, what arrived is kept and the game's page offers **Continue download** (or **Delete the
+  unfinished download**). This works for games RomM keeps as one file and for each file of a Switch game with
+  updates and DLC; multi-disc and other multi-file games, which RomM zips as it sends them, still start over. A
+  file RomM has replaced in the meantime downloads from the start.
+- **Cancel download** on a game's page while it downloads. The part downloaded so far is deleted.
+- **Connect checks RomM's version** and says when it's older or newer than the versions RomM Deck is tested with
+  (5.4 and 5.5). It still connects either way.
 
 ### Changed
 
@@ -14,10 +26,20 @@
   now also when the server's name itself starts with "http".
 - The logs say more: when `systemctl` can't run while a controller preset turns the motion server on or off, and
   when a file changed during a game but isn't counted as its save, with why.
+- For real Wii Remotes in Game Mode, `launch.log` now also describes what Dolphin ran in, so a Game Mode start can
+  be compared with a Desktop Mode one: whether it was Game Mode, a short list of Dolphin's session variables, the
+  Dolphin flatpak's device access, the Bluetooth radio, and every Nintendo device with its driver and who has it open.
+
+### Fixed
+
+- A download that ended before RomM's stated size (the connection closed early with no error) was taken as a
+  whole file. It's now treated as cut off.
 
 ### Maintenance
 
 - The backend test is split into one module per area in `tests/backend/`; `tests/test_plugin.py` runs them in order.
+- The tests also run on GitHub, for each push and pull request (`.github/workflows/test.yml`), so pull requests
+  sent there get results.
 
 ## 0.5.14 (2026-12-14)
 
