@@ -1,0 +1,42 @@
+# Runs every test on each push to a branch and on each pull request, on GitHub, so a pull request sent here
+# gets test results too. (.gitea/workflows/test.yml does the same on Gitea.)
+#
+# It only reads the code: no secrets, and the token is read-only. A pull request from a fork runs with
+# GitHub's usual limits for those.
+name: Test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# The actions are pinned to exact commits (the comment names the release), like release.yml's.
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Decky runs the backend on its own bundled Python 3.10, so that's the version the tests prove it works on
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Install the build tools (pnpm, then the packages pnpm-lock.yaml pins)
+        run: |
+          npm install --global --no-audit --no-fund pnpm@12.29.0
+          pnpm install --frozen-lockfile
+
+      - name: Run every test
+        run: pnpm test
+
+      - name: Build romm-deck.zip, and check Decky can install it
+        run: pnpm run package
