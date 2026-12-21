@@ -168,6 +168,7 @@ async def run():
     extras = HOME / "Games/SwitchExtras"
     (RYU_FP / "Config.json").write_text(json.dumps({"autoload_dirs": [str(extras)], "game_dirs": []}))
     o = await P.options()
+    o = {k: o[k] for k in ("steam_pages", "switch_extras_dir", "switch_extras_dir_from_ryujinx")}
     check(o == {"steam_pages": True, "switch_extras_dir": str(extras), "switch_extras_dir_from_ryujinx": True}, f"folder found in Ryujinx's settings: {o}")
     def sw2(id, name, files):  # files: [(file name, category, bytes)]
         fl = []
@@ -222,6 +223,7 @@ async def run():
     await P.set_option("switch_extras_dir", str(HOME / "Mine"))
     await P.connect(URL, M.TOKEN)
     o = await P.options()
+    o = {k: o[k] for k in ("steam_pages", "switch_extras_dir", "switch_extras_dir_from_ryujinx")}
     check(o == {"steam_pages": True, "switch_extras_dir": str(HOME / "Mine"), "switch_extras_dir_from_ryujinx": False}, f"your own folder wins, and survives re-pairing: {o}")
 
     # ======== a game RomM keeps in its own folder (one file inside, entry named after the folder) ========

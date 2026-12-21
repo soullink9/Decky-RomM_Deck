@@ -17,14 +17,17 @@ A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that 
 [EmuDeck](https://www.emudeck.com/). Everything is done from the Quick Access menu: no terminal and no
 commands.
 
-**Beta (0.5.15).** Built and tested on a ROG Xbox Ally X with Bazzite, EmuDeck and RomM 5.4.1.
+**Beta (0.6.0).** Built and tested on a ROG Xbox Ally X with Bazzite, EmuDeck and RomM 5.4.1.
 
 - **Download games** from RomM into the right `Emulation/roms` folder, with a Steam card, cover art and
   the same Steam collection Steam ROM Manager uses. Games already on the PC are recognised.
 - **Sync saves and save states** with RomM: pulled before you play, pushed after, however the game is
   closed. No version of a save is ever thrown away.
 - **Keep your EmuDeck cards.** Existing cards can sync saves too, keeping their names, artwork and playtime.
-- **Remove safely.** A game is only deleted once RomM holds an identical copy of every save.
+- **Remove safely.** A game is only deleted once RomM holds an identical copy of every save. **Make room**
+  lists your games least recently played first, with their size, to free space in a few taps.
+- **Play time and progress on RomM**: how long you play goes to your RomM, and a game's status, backlog,
+  rating and completion can be set from its page.
 - **RomM on Steam's game pages**: the description, developer, rating and every other detail, screenshots,
   an Activity list (notes, RetroAchievements unlocks, saves) and links back to RomM.
 - **Controller presets**: motion and tilt from the ROG Ally's own sensor for Switch, Wii U and 3DS, and
@@ -46,8 +49,9 @@ commands.
 | Page | What's in it |
 |---|---|
 | [Installation](docs/Installation.md) | Installing, pairing, the token's permissions, updating and removing |
-| [Library and Downloads](docs/Library-and-Downloads.md) | Browsing, downloading, Steam cards, games already on the PC, Switch updates and DLC, BIOS |
+| [Library and Downloads](docs/Library-and-Downloads.md) | Browsing, downloading, storage and making room, Steam cards, games already on the PC, Switch updates and DLC, BIOS |
 | [Saves and States](docs/Saves-and-States.md) | How sync works, the save buttons, conflicts and backups, closing games, removing safely |
+| [Play Time and Progress](docs/Play-Time-and-Progress.md) | Play time sent to RomM, and a game's status, backlog, rating and completion |
 | [Steam Game Pages](docs/Steam-Game-Pages.md) | RomM's details, screenshots, Activity and links on Steam's pages |
 | [Controller Presets](docs/Controller-Presets.md) | Ally motion and calibration, real Wii Remotes, how settings are put back |
 | [Platforms and Emulators](docs/Platforms-and-Emulators.md) | Every supported platform, its folder and emulator, and where saves are looked for |

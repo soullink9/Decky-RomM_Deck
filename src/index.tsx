@@ -5,13 +5,13 @@
 // switched with `go(page)`; Decky rebuilds the panel each time the menu opens, so the current page
 // is kept in a module variable (`lastPage`) to reopen where you were.
 import {
-  React, useState, useEffect, useRef, PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field,
+  React, useState, useEffect, useRef, PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field, DropdownItem,
   staticClasses, Navigation, callable, addEventListener, removeEventListener, toast, useQuickAccessVisible, definePlugin,
 } from "./decky";
 import { addCard, removeCard, takeOver, takeOverAll, repairCards, cardIsGame } from "./cards";
 import { allowedLink } from "./links";
 import { currentGame } from "./current";
-import { Icon, Label, Cover, GameRow, Status, ago, GREEN, AMBER, GREY } from "./ui";
+import { Icon, Label, Cover, GameRow, Status, ago, duration, GREEN, AMBER, GREY } from "./ui";
 import { start as startSteamPages, refresh as refreshSteamPages, setEnabled as showOnSteamPages } from "./steampage";
 
 // The shapes the backend's methods return (see main.py), as the panel uses them.
@@ -26,13 +26,23 @@ type Game = Rom & {
   syncs: boolean; saves: { ok: boolean; at: number; error: string } | null;
   about: { developers: string[]; release_date: number | null };
   preset: { platform: string; label: string; about: string; motion: boolean; on: boolean; calibrated: boolean; last: string } | null;
+  progress: Progress;
+  played: { last: number; seconds: number; sessions: number } | null;  // play time on this PC
+  free_mb: number | null; fits: boolean;  // (not on this PC yet) free space where it would go, and whether it fits
 };
+/** What RomM keeps about you and a game (RomM's own fields; rating 0 = not rated). */
+type Progress = { status: string | null; backlogged: boolean; now_playing: boolean; rating: number; completion: number; last_played: number };
+/** A game on the storage page: the space it takes and when it was last played here. */
+type StoredGame = Rom & { size_mb: number; last_played: number; played_s: number; running: boolean };
+/** A drive games download to. */
+type Drive = { label: string; path: string; free_mb: number; total_mb: number };
 /** Where the panel is: each page remembers the one to go back to. */
 type Page =
   | { page: "home" }
   | { page: "pick"; kind: "platforms" | "collections" }
   | { page: "list"; title: string; kind: string; id: number | string; back: Page }
-  | { page: "game"; id: number; back: Page; playing?: boolean; appId?: number; auto?: boolean };
+  | { page: "game"; id: number; back: Page; playing?: boolean; appId?: number; auto?: boolean }
+  | { page: "storage"; back: Page; need?: { name: string; mb: number } };
 /** What a backend method returns when it failed. */
 type Err = { error: string };
 /** A download in progress, as the home page lists it. */
@@ -61,7 +71,13 @@ const api = {
   downloadExtras: callable<[id: number, name: string]>("download_extras"),
   setPreset: callable<[platform: string, on: boolean], { ok: boolean; error?: string }>("set_preset"),
   calibrateMotion: callable<[], { ok: boolean; error?: string }>("calibrate_motion"),
-  options: callable<[], { steam_pages: boolean; switch_extras_dir: string; switch_extras_dir_from_ryujinx: boolean }>("options"),
+  options: callable<[], {
+    steam_pages: boolean; switch_extras_dir: string; switch_extras_dir_from_ryujinx: boolean;
+    send_play_time: boolean; play_time: { waiting: number; error: string; sent_at: number };
+  }>("options"),
+  setProgress: callable<[id: number, field: string, value: string | number | boolean | null], { ok: boolean; error?: string; progress?: Progress }>("set_progress"),
+  drives: callable<[], Drive[]>("drives"),
+  storage: callable<[], { drives: Drive[]; games: StoredGame[] }>("storage"),
   setOption: callable<[key: string, value: string | boolean]>("set_option"),
   syncSaves: callable<[id?: number], { done: number; failed: string[] }>("sync_saves"),
   gameSaves: callable<[id: number, mode: "sync" | "push" | "pull"], SavesResult>("game_saves"),
@@ -188,8 +204,10 @@ function Home({ go, url, onDisconnect }: { go: (p: Page) => void; url: string; o
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
+      <StorageSection go={go} back={home} />
       <AutoloadSection />
       <PanelSection title="RomM">
+        <PlayTimeSwitch />
         <PanelSectionRow><Field label="Server" description={url} /></PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={async () => { await api.disconnect(); onDisconnect(); }}>
@@ -317,6 +335,24 @@ function Pick({ view, go }: { view: Extract<Page, { page: "pick" }>; go: (p: Pag
   );
 }
 
+/** Remove several games one by one, exactly as from each game's own page: saves synced, checked on RomM,
+ * then deleted. One that can't be (a save didn't reach RomM, it's running...) is skipped and stays on the PC.
+ * `step` shows how far it's got; a popup says how it went. */
+async function removeGames(list: { id: number; name: string }[], step: (text: string) => void) {
+  const removed: string[] = [], kept: string[] = [];
+  for (const [i, g] of list.entries()) {
+    step(`Removing ${i + 1} of ${list.length}: ${g.name}…`);
+    const r = await api.uninstall(g.id).catch((e: unknown) => ({ ok: false, error: String(e) } as any));
+    if (r.ok) { removeCard(r.app_id ?? null); removed.push(g.name); }
+    else kept.push(`${g.name} (${r.error || "unknown problem"})`);
+  }
+  step("");
+  toast("Removed from this PC", [
+    removed.length ? `${removed.length} removed, saves safe on RomM` : "",
+    kept.length ? `Not removed: ${kept.join("; ")}` : "",
+  ].filter(Boolean).join(". "));
+}
+
 /** A list of games (a platform, a collection, a search, or what's on this PC), with removing
  * several at once on the "On this PC" list. */
 function List({ view, go }: { view: Extract<Page, { page: "list" }>; go: (p: Page) => void }) {
@@ -346,23 +382,11 @@ function List({ view, go }: { view: Extract<Page, { page: "list" }>; go: (p: Pag
     load();
   };
 
-  // Each game is removed exactly as from its own page: saves synced, checked on RomM, then deleted.
-  // One that can't be (a save didn't reach RomM, it's running...) is skipped and stays on the PC.
+  /** Remove the chosen games (see removeGames). */
   const removeChosen = async () => {
     setConfirm(false);
-    const list = (roms as Rom[]).filter((r) => chosen.includes(r.id));
-    const removed: string[] = [], kept: string[] = [];
-    for (const [i, g] of list.entries()) {
-      setRemoving(`Removing ${i + 1} of ${list.length}: ${g.name}…`);
-      const r = await api.uninstall(g.id).catch((e: unknown) => ({ ok: false, error: String(e) } as any));
-      if (r.ok) { removeCard(r.app_id ?? null); removed.push(g.name); }
-      else kept.push(`${g.name} (${r.error || "unknown problem"})`);
-    }
-    setRemoving(""); setChoosing(false); setChosen([]);
-    toast("Removed from this PC", [
-      removed.length ? `${removed.length} removed, saves safe on RomM` : "",
-      kept.length ? `Not removed: ${kept.join("; ")}` : "",
-    ].filter(Boolean).join(". "));
+    await removeGames((roms as Rom[]).filter((r) => chosen.includes(r.id)), setRemoving);
+    setChoosing(false); setChosen([]);
     load();
   };
 
@@ -590,8 +614,19 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
           {!game.installed && progress === null && (
             <PanelSectionRow>
               <ButtonItem layout="below" onClick={() => { setProgress(0); api.download(game.id, game.name); }}
-                description={game.partial_bytes > 0 ? `${sizeText(game.partial_bytes / 1048576)} of it is already here from a download that was cut off` : undefined}>
+                description={[
+                  game.partial_bytes > 0 ? `${sizeText(game.partial_bytes / 1048576)} of it is already here from a download that was cut off.` : "",
+                  !game.fits && game.free_mb !== null ? `It won't fit: ${sizeText(game.free_mb)} free.` : "",
+                ].filter(Boolean).join(" ") || undefined}>
                 <Label icon="download">{game.partial_bytes > 0 ? "Continue download" : "Download"}</Label>
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+          {!game.installed && progress === null && !game.fits && (
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={() => go({ page: "storage", back: view, need: { name: game.name, mb: game.size_mb } })}
+                description="Pick games to remove from this PC. Their saves stay safe on RomM.">
+                <Label icon="storage">Make room</Label>
               </ButtonItem>
             </PanelSectionRow>
           )}
@@ -680,6 +715,8 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
         </PanelSection>
       )}
 
+      <ProgressSection game={game} />
+
       <PanelSection title="Manage">
         {game.installed && game.extras > 0 && progress === null && (
           <PanelSectionRow>
@@ -713,6 +750,201 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
         {game.installed && <RemoveButton game={game} view={view} busy={busy} run={run} />}
       </PanelSection>
     </>
+  );
+}
+
+// ---------- play status and play time ----------
+
+/** RomM's play statuses, as the panel names them (RomM's own values; null = none set). */
+const STATUSES: [string | null, string][] = [
+  [null, "None"], ["incomplete", "Playing, not finished"], ["finished", "Finished"],
+  ["completed_100", "Completed 100%"], ["retired", "Retired"], ["never_playing", "Never playing"],
+];
+const RATINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const COMPLETIONS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+
+/** The game page's "Your progress": time played here, and what RomM keeps about you and this game (status,
+ * backlog, now playing, rating, completion), changed right here. */
+function ProgressSection({ game }: { game: Game }) {
+  const [p, setP] = useState(game.progress);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setP(game.progress), [game.id, game.progress]);
+
+  /** Change one thing on RomM; the page shows it at once and goes back if RomM says no. */
+  const change = async (field: keyof Progress, value: string | number | boolean | null) => {
+    const before = p;
+    setP({ ...p, [field]: value }); setBusy(true);
+    const r = await api.setProgress(game.id, field, value).catch((e: unknown) => ({ ok: false, error: String(e) }) as any);
+    setBusy(false);
+    if (r.ok && r.progress) setP(r.progress);
+    else { setP(before); toast(game.name, r.error || "RomM didn't take the change"); }
+  };
+
+  const lines = [
+    game.played ? `Played ${duration(game.played.seconds)} on this PC, last ${ago(game.played.last)}` : "",
+    p.last_played && (!game.played || Math.abs(p.last_played - game.played.last) > 120) ? `Last played anywhere ${ago(p.last_played)}` : "",
+  ].filter(Boolean);
+  return (
+    <PanelSection title="Your progress">
+      {lines.length > 0 && <PanelSectionRow><Field description={lines.join(" · ")} /></PanelSectionRow>}
+      <PanelSectionRow>
+        <DropdownItem label="Status" disabled={busy} selectedOption={p.status}
+          rgOptions={STATUSES.map(([data, label]) => ({ data, label }))}
+          onChange={(o: { data: string | null }) => change("status", o.data)} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <DropdownItem label="Rating" disabled={busy} selectedOption={p.rating}
+          rgOptions={RATINGS.map((n) => ({ data: n, label: n ? `${n} / 10` : "Not rated" }))}
+          onChange={(o: { data: number }) => change("rating", o.data)} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <DropdownItem label="Completion" disabled={busy} selectedOption={p.completion}
+          rgOptions={COMPLETIONS.map((n) => ({ data: n, label: `${n}%` }))}
+          onChange={(o: { data: number }) => change("completion", o.data)} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField label={<Label icon="clock">Backlog</Label>} checked={p.backlogged} disabled={busy}
+          onChange={(v: boolean) => change("backlogged", v)} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField label={<Label icon="gamepad">Now playing</Label>} checked={p.now_playing} disabled={busy}
+          description="RomM turns this on when you play it"
+          onChange={(v: boolean) => change("now_playing", v)} />
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+/** The switch for sending play time to RomM, and what's waiting to go if RomM couldn't take it yet. */
+function PlayTimeSwitch() {
+  const [on, setOn] = useState(null as boolean | null);
+  const [state, setState] = useState({ waiting: 0, error: "", sent_at: 0 });
+  useEffect(() => {
+    api.options().then((o) => { setOn(o.send_play_time !== false); setState(o.play_time); }).catch(() => setOn(true));
+  }, []);
+  let description = "How long you play each game goes to your RomM, which updates its last played and now playing too. Only to your RomM.";
+  if (on && state.waiting) {
+    description = `${state.waiting} play session${state.waiting === 1 ? "" : "s"} waiting to go to RomM${state.error ? `: ${state.error}` : ""}.`;
+  }
+  return (
+    <PanelSectionRow>
+      <ToggleField label={<Label icon="clock">Send play time to RomM</Label>} checked={!!on} disabled={on === null}
+        description={description}
+        onChange={async (v: boolean) => {
+          setOn(v); await api.setOption("send_play_time", v);
+          if (!v) setState({ ...state, waiting: 0, error: "" });
+        }} />
+    </PanelSectionRow>
+  );
+}
+
+// ---------- storage ----------
+
+/** A drive's free space as a bar: "Games · 41.2 GB free of 512.0 GB". */
+function DriveBar({ d }: { d: Drive }) {
+  const used = d.total_mb ? Math.round(100 * (1 - d.free_mb / d.total_mb)) : 0;
+  return (
+    <Field label={`${d.label} · ${sizeText(d.free_mb)} free of ${sizeText(d.total_mb)}`} childrenLayout="below" bottomSeparator="none">
+      <div style={{ width: "100%", height: "6px", borderRadius: "3px", background: "rgba(255,255,255,0.15)", overflow: "hidden" }}>
+        <div style={{ width: `${used}%`, height: "100%", background: used > 90 ? "#ff6b6b" : "#1a9fff" }} />
+      </div>
+    </Field>
+  );
+}
+
+/** The home page's Storage: free space, and the way to the storage page. */
+function StorageSection({ go, back }: { go: (p: Page) => void; back: Page }) {
+  const [drives, setDrives] = useState([] as Drive[]);
+  useEffect(() => { api.drives().then(setDrives).catch(() => {}); }, []);
+  return (
+    <PanelSection title="Storage">
+      {drives.map((d) => <PanelSectionRow key={d.path}><DriveBar d={d} /></PanelSectionRow>)}
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={() => go({ page: "storage", back })}
+          description="Every game on this PC by size and when you last played it, to pick what to remove">
+          <Label icon="storage">Make room</Label>
+        </ButtonItem>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+/** "Played 3 days ago · 2 h", "Not played here", for a game on the storage page. */
+function lastPlayedText(g: StoredGame): string {
+  if (g.running) return "Playing now";
+  if (!g.last_played) return "Not played here";
+  return `Played ${ago(g.last_played)}${g.played_s ? ` · ${duration(g.played_s)}` : ""}`;
+}
+
+/** The storage page: every game on this PC, least recently played first, with its size; choose some and
+ * remove them together (each one exactly as from its own page, so saves are safe on RomM first). */
+function StoragePage({ view, go }: { view: Extract<Page, { page: "storage" }>; go: (p: Page) => void }) {
+  const [data, setData] = useState(null as { drives: Drive[]; games: StoredGame[] } | null);
+  const [chosen, setChosen] = useState([] as number[]);
+  const [confirm, setConfirm] = useConfirm();
+  const [removing, setRemoving] = useState("");
+  const [bySize, setBySize] = useState(false);
+  const load = () => api.storage().then(setData);
+  useEffect(() => { load(); }, []);
+
+  if (!data) return <PanelSection title="Storage"><Back go={() => go(view.back)} /><PanelSectionRow><Field description="Adding up…" /></PanelSectionRow></PanelSection>;
+
+  const games = bySize ? [...data.games].sort((a, b) => b.size_mb - a.size_mb) : data.games;
+  const freed = data.games.filter((g) => chosen.includes(g.id)).reduce((n, g) => n + g.size_mb, 0);
+  const free = data.drives[0]?.free_mb ?? 0;
+  const short = view.need ? Math.max(0, view.need.mb + 512 - free) : 0;  // (downloads keep 512 MB free)
+  /** Choose or unchoose a game. */
+  const toggle = (g: StoredGame) => {
+    if (g.running) return;
+    setConfirm(false);
+    setChosen((c: number[]) => (c.includes(g.id) ? c.filter((x) => x !== g.id) : [...c, g.id]));
+  };
+  const remove = async () => {
+    setConfirm(false);
+    await removeGames(data.games.filter((g) => chosen.includes(g.id)), setRemoving);
+    setChosen([]);
+    load();
+  };
+  let label = chosen.length ? `Remove ${chosen.length} · frees ${sizeText(freed)}` : "Remove selected";
+  if (removing) label = "Removing…";
+  else if (confirm) label = `Press again to remove ${chosen.length}`;
+  let need = "";
+  if (view.need) {
+    need = short <= 0 ? `${view.need.name} fits now.`
+      : freed >= short ? `Enough for ${view.need.name} once these are removed.`
+        : `${view.need.name} needs ${sizeText(short - freed)} more.`;
+  }
+
+  return (
+    <PanelSection title="Storage">
+      <Back go={() => go(view.back)} />
+      {data.drives.map((d) => <PanelSectionRow key={d.path}><DriveBar d={d} /></PanelSectionRow>)}
+      {need && <PanelSectionRow><Field description={need} /></PanelSectionRow>}
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={!chosen.length || !!removing} onClick={() => (confirm ? remove() : setConfirm(true))}
+          description={removing || (chosen.length
+            ? "Syncs saves and states, checks RomM has every one, then deletes each game, its saves and its Steam card. A game with anything not on RomM is skipped."
+            : "Tap games below to choose them. Least recently played first.")}>
+          <Label icon="trash" color="#ff6b6b">{label}</Label>
+        </ButtonItem>
+      </PanelSectionRow>
+      {!removing && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => setBySize(!bySize)}>
+            <Label icon="storage">{bySize ? "Sort by last played" : "Sort by size"}</Label>
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      {games.length === 0 && <PanelSectionRow><Field description="No games on this PC" /></PanelSectionRow>}
+      {games.map((g) => (
+        <PanelSectionRow key={g.id}>
+          <ButtonItem layout="below" disabled={!!removing || g.running} onClick={() => toggle(g)}>
+            <GameRow id={g.id} name={g.name} sub={`${sizeText(g.size_mb)} · ${lastPlayedText(g)}`}
+              selected={chosen.includes(g.id)} />
+          </ButtonItem>
+        </PanelSectionRow>
+      ))}
+    </PanelSection>
   );
 }
 
@@ -875,6 +1107,7 @@ function Content() {
   if (page.page === "pick") return <Pick view={page} go={setPage} />;
   if (page.page === "list") return <List view={page} go={setPage} />;
   if (page.page === "game") return <GamePage view={page} go={setPage} />;
+  if (page.page === "storage") return <StoragePage view={page} go={setPage} />;
   return <Home go={setPage} url={status.url} onDisconnect={load} />;
 }
 

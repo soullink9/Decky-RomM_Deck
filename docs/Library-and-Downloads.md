@@ -45,6 +45,18 @@ RomM only sends "the rest" while its file is unchanged, so a game replaced on Ro
 from the start. This works for games RomM keeps as one file, and for each file of a Switch game with updates
 and DLC. Multi-disc and other multi-file games, which RomM zips as it sends them, start over.
 
+**Games that won't fit.** A game's page says when it won't fit in the free space (downloads always leave
+512 MB free), and offers **Make room**.
+
+## Storage and making room
+
+The home page's **Storage** shows the free space on the drive games download to (and on the Switch updates &
+DLC folder's drive, if that's another one). **Make room** opens every game on this PC with the space it takes
+and when you last played it here, least recently played first (**Sort by size** puts the biggest first).
+Tap games to choose them; the button says how much they free, and, when you came from a game that won't fit,
+whether that's enough. Removing works exactly as **Remove from this PC** does, so a game whose saves aren't
+all safe on RomM is skipped, and a game that's running can't be chosen.
+
 ## Switch updates and DLC
 
 RomM labels each file of a Switch game as the game, an update or DLC. The game goes into `roms/switch`,

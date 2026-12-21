@@ -13,7 +13,7 @@ import os
 import time
 from pathlib import Path
 
-from . import config, library, presets, procs, saves
+from . import config, library, plays, presets, procs, saves
 from .api import RomM, RomMError
 
 
@@ -21,7 +21,8 @@ def start(rom_id, game, before, pids):
     """Right after the game starts. `before`: its save folders' snapshot. `pids`: launcher + emulator."""
     pids = [[pid, procs.start_time(pid)] for pid in pids]  # (with start times: see procs.py)
     config.save(f"session-{rom_id}", {"rom_id": rom_id, "launch": game.get("launch"), "before": before,
-                                      "pids": pids, "started": time.time()})
+                                      "pids": pids, "started": time.time(),
+                                      "clock": plays.clock()})
 
 
 def running(rom_id):
@@ -50,9 +51,14 @@ def finish(timeout=None):
 
 
 def _finish(s, timeout):
-    """The after-game work for one session `s`: note which save files the game wrote, put
-    controller settings back, then push the saves to RomM. Each step reports with a popup."""
+    """The after-game work for one session `s`: count its play time, note which save files the game wrote,
+    put controller settings back, then push the saves (and the play time) to RomM. Each step reports with a
+    popup."""
     rom_id = str(s.get("rom_id"))
+    try:  # play time first: it's measured up to now, when the game has just ended
+        plays.record(rom_id, s.get("clock"), plays.clock())
+    except Exception:
+        config.log.exception("Couldn't count the play time of rom %s", rom_id)
     game = library.installed().get(rom_id)
     synced = bool(game and saves.emu_for(game))
     if synced and s.get("before") is not None:
@@ -80,6 +86,7 @@ def _finish(s, timeout):
         except Exception as e:
             config.log.exception("Save push after %s failed", game["name"])
             config.notify("Saves not pushed", f"{game['name']}: {e}. They're still on this PC.")
+    plays.try_send(timeout)  # this session's play time (and any still waiting) to RomM, if it's reachable
 
 
 def _claim():

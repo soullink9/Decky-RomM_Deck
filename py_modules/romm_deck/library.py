@@ -13,7 +13,7 @@ import stat
 import zipfile
 from pathlib import Path
 
-from . import config, metadata, saves, systems
+from . import config, metadata, plays, saves, systems
 from .api import DownloadCancelled, check_free_space, forget_partial, partial_size
 
 RYUJINX_SYSTEM_DIRS = [
@@ -69,6 +69,7 @@ def relink(client, rom_id, candidates=None):
     moved[str(rom_id)] = new
     config.save("moved", moved)
     saves.move_history(rom_id, new)
+    plays.move(rom_id, new)
     config.log.info("RomM game %s is gone; moved %s to RomM game %s", rom_id, old["name"], new)
     return int(new)
 
@@ -109,7 +110,7 @@ def _install(client, rom_id, progress=None, stop=None):
     rom = client.rom(rom_id)
     system = systems.for_rom(rom)
     exts = system["exts"] if system else []
-    folder = config.emudeck()["roms"] / (system["folder"] if system else bare_name(rom["platform_fs_slug"], "platform folder"))
+    folder = download_folder(rom)
     folder.mkdir(parents=True, exist_ok=True)
 
     multi = rom.get("has_multiple_files")
@@ -316,6 +317,50 @@ def _partials(rom_id):
 def partial_bytes(rom_id):
     """How much of an interrupted download of this game is already on the PC, ready to continue."""
     return sum(partial_size(p) for p in _partials(rom_id))
+
+
+def disk_bytes(game):
+    """How much space a downloaded game takes: its file or folder, plus its Switch updates & DLC.
+    Links aren't followed (a link to elsewhere isn't this game's space)."""
+    total = 0
+    for p in [game.get("path"), *game.get("extras", [])]:
+        if not p:
+            continue
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            total += st.st_size
+        elif stat.S_ISDIR(st.st_mode):
+            for root, _dirs, files in os.walk(p):
+                for name in files:
+                    try:
+                        f = os.lstat(os.path.join(root, name))
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(f.st_mode):
+                        total += f.st_size
+    return total
+
+
+def free_space(folder):
+    """(free bytes, total bytes, drive id) for the drive holding `folder` (or its nearest existing parent);
+    None if it can't be told."""
+    folder = Path(folder)
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    try:
+        u = shutil.disk_usage(folder)
+        return u.free, u.total, os.stat(folder).st_dev
+    except OSError:
+        return None
+
+
+def download_folder(rom):
+    """The Emulation/roms folder a RomM game downloads into."""
+    system = systems.for_rom(rom)
+    return config.emudeck()["roms"] / (system["folder"] if system else bare_name(rom["platform_fs_slug"], "platform folder"))
 
 
 def discard_partial(rom_id):

@@ -62,6 +62,7 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 | `py_modules/romm_deck/library.py` | Games on this PC: download, recognising games already in `Emulation/roms`, Steam card commands, launching, removing, BIOS |
 | `py_modules/romm_deck/saves.py` | Save and save-state sync with RomM, and the checks before anything is deleted |
 | `py_modules/romm_deck/session.py` | What happens after a game closes, however it closes |
+| `py_modules/romm_deck/plays.py` | Play time: each session's length (time asleep left out), this PC's totals, and the queue of sessions for RomM's play session API |
 | `py_modules/romm_deck/presets.py` | Controller presets: emulator settings changed for the length of a game (in files, put back after, or on the emulator's command line) |
 | `py_modules/romm_deck/motion.py` | The handheld's motion sensor, calibration, and the DSU motion server emulators read |
 | `py_modules/romm_deck/autoload.py` | Turning off "load the last save state on start" in every emulator |
@@ -151,8 +152,8 @@ sequenceDiagram
     Note over E: playing
     Steam-->>E: "Exit game" (a close signal to every process of the game)
     E->>L: exits
-    L->>L: session.finish: note changed files, restore preset
-    L->>R: push changed saves
+    L->>L: session.finish: count play time, note changed files, restore preset
+    L->>R: push changed saves, then the play session
     Steam-->>B: app stopped (lifetime notification)
     B->>B: game_closed: finish the session if the launcher couldn't
 ```
@@ -164,6 +165,13 @@ sequenceDiagram
   finishers can't both take it): the launcher; the backend, when Steam reports the game stopped; or the
   backend when it starts, after a crash or power-off. A session only finishes once nothing is still
   running the game file, so the emulator has finished writing its save.
+- **Play time** (`plays.py`). The session file also holds the clocks at the start: wall time, the boot id,
+  and the time spent asleep so far (`CLOCK_BOOTTIME` minus `CLOCK_MONOTONIC`). When it finishes, the session's
+  length minus the time asleep in between is the time played. Sessions under a minute, or across a restart
+  (when the game ended isn't known), aren't counted. Each counted one is added to `played.json` and queued
+  in `plays-pending.json`, then sent with `POST /api/play-sessions` (RomM sets the game's last played and now
+  playing from it). RomM skips a session it already has (same game and start time), so a queue sent twice
+  does no harm; a batch RomM refuses as invalid (400/422) is dropped, anything else stays queued.
 - **Processes are remembered by pid and start time** (`procs.py`). After a reboot the same pid can belong
   to something else; checking the start time too means the plugin never waits on, or stops, a stranger.
 - **Popups.** The launcher can't reach the panel, so it drops a small JSON file in
@@ -312,6 +320,8 @@ All in `~/homebrew/settings/romm-deck/` unless noted.
 | `motion-calibration.json` | The motion sensor's axes | backend |
 | `motion-ready.json` | Whether the motion server started, for the game's popup | motion server |
 | `steam-details.json` | RomM's data for Steam pages, with when it was fetched | backend |
+| `played.json` | Per game: when it was last played here, time played, sessions | launcher, backend (locked) |
+| `plays-pending.json` | Play sessions waiting for RomM, and why the last try failed | launcher, backend (locked) |
 | `notify/*.json` | Popups waiting to be shown | launcher |
 | `covers/` | Small cover art for the panel | backend |
 | `*.lock` | Empty files held while a store is edited, so two processes never write it at once | backend, launcher |

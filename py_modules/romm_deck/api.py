@@ -191,6 +191,12 @@ class RomM:
         with self._open("POST", path, body=body, headers={"Content-Type": "application/json"}) as r:
             return self._json(r)
 
+    def put_json(self, path, data, **params):
+        """PUT `data` as JSON (keyword arguments become the query string) and return RomM's JSON answer."""
+        body = json.dumps(data).encode()
+        with self._open("PUT", path, params, body=body, headers={"Content-Type": "application/json"}) as r:
+            return self._json(r)
+
     def upload(self, path, params, field, filename, data):
         """POST one file as multipart/form-data (how RomM takes save and state uploads).
         Built by hand because the standard library has no multipart encoder."""
@@ -375,6 +381,11 @@ class RomM:
     def rom(self, rom_id):
         """Everything RomM has on one game (metadata, files, the user's saves, notes...)."""
         return self.get(f"/api/roms/{rom_id}")
+
+    def set_progress(self, rom_id, changes):
+        """Change the signed-in user's own data on a game (status, backlog, now playing, rating, completion).
+        Needs the roms.user.write permission. Returns RomM's updated copy of that data."""
+        return self.put_json(f"/api/roms/{int(rom_id)}/props", changes)
 
     def me(self):
         """The signed-in RomM user (includes RetroAchievements progress, if linked)."""

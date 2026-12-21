@@ -8,6 +8,8 @@ anywhere except your handheld and your RomM server.
 | Sent to | What is sent | Why | When |
 |---|---|---|---|
 | Your RomM server | Your token, and requests for your library, games, covers, screenshots, saves and BIOS files; your save and state files | Everything the plugin does | When you browse, download, play, sync or open a game's Steam page |
+| Your RomM server | Play sessions: which game, when it started and ended, how long it was played | RomM's play time, last played and now playing ([Play Time and Progress](Play-Time-and-Progress.md)); turn off with **Send play time to RomM** | After a game closes, or later if RomM couldn't be reached |
+| Your RomM server | A game's status, backlog, now playing, rating or completion | What you set under **Your progress** on a game's page | Only when you change one |
 | `media.retroachievements.org` | A request for an achievement badge image (Steam's page loads it) | Badges in a game's Activity list | When a page with unlocked achievements is shown |
 | Sites you open from a game's Steam page (RomM, RetroAchievements, HowLongToBeat, YouTube) | Whatever that site asks for, in Steam's browser | The Game Info buttons | Only when you press one |
 
@@ -74,6 +76,8 @@ The plugin trusts your RomM server with your library, but still checks what it s
 | `~/homebrew/settings/romm-deck/controller-status.json` | How the last game with a controller preset went |
 | `~/homebrew/settings/romm-deck/controller-backup.json`, `session-*.json` | A preset or game in progress (emptied or removed after the game) |
 | `~/homebrew/settings/romm-deck/motion-ready.json` | Whether the motion server started, for the game's popup |
+| `~/homebrew/settings/romm-deck/played.json` | When each game was last played here and for how long (stays on the handheld) |
+| `~/homebrew/settings/romm-deck/plays-pending.json` | Play sessions waiting to go to RomM (emptied once sent, or when you turn sending off) |
 | `~/homebrew/settings/romm-deck/partials.json` | Downloads that were cut off and can continue: where each partial file is, and which RomM file it's part of |
 | `~/homebrew/settings/romm-deck/notify/` | Popups waiting to be shown in Game Mode (removed once shown) |
 | `~/homebrew/settings/romm-deck/*.lock` | Keep two syncs or saves from writing the same file at once (empty) |

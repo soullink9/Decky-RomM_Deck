@@ -43,9 +43,12 @@ Tokens**, with these permissions:
 | `assets.read` | Download your saves and save states |
 | `assets.write` | Upload your saves and save states |
 | `firmware.read` | Download BIOS files |
+| `roms.user.write` *(optional)* | Send your [play time](Play-Time-and-Progress.md) to RomM, and change a game's status, backlog, rating and completion |
 | `me.read` *(optional)* | Show your RetroAchievements unlocks in a game's [Activity](Steam-Game-Pages.md#activity) |
 
-Without `me.read` everything else works; the Activity list just leaves out achievements.
+Without `me.read` everything else works; the Activity list just leaves out achievements. Without
+`roms.user.write` play time stays on the handheld (it goes up once a token with it is paired) and **Your
+progress** can't be changed. A token made before 0.6.0 doesn't have it: make a new one and pair again to add it.
 
 ## Pairing
 

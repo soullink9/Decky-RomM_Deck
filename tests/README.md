@@ -15,11 +15,11 @@ script that prints `PASS` or `FAIL` per check and exits non-zero if anything fai
 Helpers:
 
 - `backend/`: the steps of `test_plugin.py`, one module per area (downloads, save sync, game pages, Steam cards,
-  removing games, controller presets, running games, interrupted downloads, security). `backend/harness.py` builds the fake home and
+  removing games, controller presets, running games, interrupted downloads, play time, storage, security). `backend/harness.py` builds the fake home and
   loads the plugin; the other modules each have a `run()`. They run in the order `test_plugin.py` lists them, as
   one story: each step uses the games and saves the steps before it left, so one can't run on its own.
-- `mock_romm.py`: a fake RomM server with a small library, collections, saves, states, firmware and the
-  signed-in user. `test_plugin.py` starts it on a free port of `127.0.0.1`.
+- `mock_romm.py`: a fake RomM server with a small library, collections, saves, states, firmware, the
+  signed-in user, and the user's own data on games and play sessions. `test_plugin.py` starts it on a free port of `127.0.0.1`.
   The motion tests also use a free port (`ROMM_DECK_DSU_PORT`) instead of 26760, so two runs at once on one
   machine (the test and release workflows, on a runner with host networking) never collide.
 - `dsu_client.py`: plays an emulator's part, asking the motion server for one reading.

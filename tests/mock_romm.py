@@ -69,6 +69,17 @@ FAIL_UPLOADS = [False]
 CUT = {}
 RANGES = []
 SLOW = {}  # key -> seconds to wait between 4 KB pieces (a download slow enough to cancel)
+# The user's own data per game (RomM's rom_user) and play sessions, as RomM's /props and /api/play-sessions keep them.
+ROM_USER = {}  # rom id -> dict
+PLAY_SESSIONS = []  # each: dict(rom_id, start_time, end_time, duration_ms)
+USER_WRITE = [True]  # False: the token lacks roms.user.write (403 on both)
+PLAYS_DOWN = [False]  # True: /api/play-sessions answers 503
+
+
+def rom_user(rid):
+    return ROM_USER.setdefault(rid, dict(id=rid, user_id=1, rom_id=rid, last_played=None, is_main_sibling=False,
+                                         backlogged=False, now_playing=False, hidden=False, rating=0, difficulty=0,
+                                         completion=0, status=None, pinned_media=None))
 
 
 def parse_multipart(body, ctype):
@@ -176,7 +187,7 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/roms/(\d+)", p)
         if m:
             found = {r["id"]: r for r in list(ROMS.values()) + EXTRA_ROMS}.get(int(m[1]))
-            return self.send(200, found) if found else self.send(404, {"detail": f"Rom with ID {m[1]} not found"})
+            return self.send(200, {**found, "rom_user": rom_user(found["id"])}) if found else self.send(404, {"detail": f"Rom with ID {m[1]} not found"})
         m = re.fullmatch(r"/api/roms/(\d+)/content/(.+)", p)
         if m and "file_ids" in q:  # one file of a multi-file game
             f = next(f for f in ROMS[int(m[1])]["files"] if str(f["id"]) == q["file_ids"][0])
@@ -213,6 +224,29 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {"detail": "Invalid or expired pairing code"})
         if not self.authed():
             return
+        if p == "/api/play-sessions":  # like RomM: a batch of at most 100, deduplicated by (rom, start time)
+            if not USER_WRITE[0]:
+                return self.send(403, {"detail": "Forbidden"})
+            if PLAYS_DOWN[0]:
+                return self.send(503, {"detail": "down"})
+            sessions = json.loads(body)["sessions"]
+            if not 1 <= len(sessions) <= 100:
+                return self.send(400, {"detail": "bad batch"})
+            results = []
+            for i, e in enumerate(sessions):
+                start, end = datetime.fromisoformat(e["start_time"]), datetime.fromisoformat(e["end_time"])
+                if end <= start or start.tzinfo is None:
+                    return self.send(422, {"detail": "end_time must be after start_time"})
+                if any(x["rom_id"] == e["rom_id"] and x["start_time"] == start for x in PLAY_SESSIONS):
+                    results.append({"index": i, "status": "duplicate"}); continue
+                PLAY_SESSIONS.append({**e, "start_time": start, "end_time": end})
+                if e["rom_id"] in ROMS or e["rom_id"] in {r["id"] for r in EXTRA_ROMS}:
+                    u = rom_user(e["rom_id"]); u.update(last_played=end.isoformat(), now_playing=True)
+                    if u["status"] in (None, "finished"):
+                        u["status"] = "incomplete"
+                results.append({"index": i, "status": "created", "id": len(PLAY_SESSIONS)})
+            return self.send(201, {"results": results, "created_count": sum(r["status"] == "created" for r in results),
+                                   "skipped_count": sum(r["status"] != "created" for r in results)})
         m = re.fullmatch(r"/api/(saves|states)", p)
         if m and FAIL_UPLOADS[0]:
             return self.send(500, {"detail": "disk full"})
@@ -230,6 +264,28 @@ class H(BaseHTTPRequestHandler):
                 ASSETS[kind].append(a)
             UPLOADS.append((kind, rid, emu, fname))
             return self.send(200, {k: v for k, v in a.items() if k != "data"})
+        self.send(404, {"detail": "nope"})
+
+
+    def do_PUT(self):
+        u = urlparse(self.path); p = u.path
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if not self.authed():
+            return
+        m = re.fullmatch(r"/api/roms/(\d+)/props", p)
+        if m:
+            if not USER_WRITE[0]:
+                return self.send(403, {"detail": "Forbidden"})
+            rid = int(m[1])
+            if rid not in ROMS and rid not in {r["id"] for r in EXTRA_ROMS}:
+                return self.send(404, {"detail": "not found"})
+            data = json.loads(body)
+            allowed = {"is_main_sibling", "backlogged", "now_playing", "hidden", "rating", "difficulty", "completion", "status", "pinned_media"}
+            if set(data) - allowed or ("rating" in data and not 0 <= data["rating"] <= 10) or \
+                    ("status" in data and data["status"] not in (None, "incomplete", "finished", "completed_100", "retired", "never_playing")):
+                return self.send(422, {"detail": "bad props"})
+            rom_user(rid).update(data)
+            return self.send(200, rom_user(rid))
         self.send(404, {"detail": "nope"})
 
 

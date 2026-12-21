@@ -9,9 +9,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from backend import harness  # builds the fake home and loads the plugin
 from backend import (downloads, save_sync, game_pages, steam_cards, removing_games, controller_presets,
-                     running_games, interrupted_downloads, security)
+                     running_games, interrupted_downloads, play_time, storage, security)
 
-STEPS = [downloads, save_sync, game_pages, steam_cards, removing_games, controller_presets, running_games, interrupted_downloads, security]
+STEPS = [downloads, save_sync, game_pages, steam_cards, removing_games, controller_presets, running_games, interrupted_downloads, play_time, storage, security]
 
 
 async def run_all():

@@ -5,14 +5,14 @@
 // This file names the pieces the plugin uses, so the rest of src/ imports them from one place.
 import * as React from "react";
 import {
-  PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field, staticClasses, Navigation,
+  PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field, DropdownItem, staticClasses, Navigation,
   Focusable as DeckyFocusable,
 } from "@decky/ui";
 import * as deckyApi from "@decky/api";
 
 export { React };
 export const { useState, useEffect, useRef } = React;
-export { PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field, staticClasses, Navigation };
+export { PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field, DropdownItem, staticClasses, Navigation };
 export { definePlugin } from "@decky/api";
 
 /** Something the controller can move to (Steam's own Focusable); a plain div if it's missing. */

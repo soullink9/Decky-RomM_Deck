@@ -9,17 +9,28 @@ loop, which every plugin shares, never blocks.
 import asyncio
 import json
 import os
+import re
 import threading
 import time
+from datetime import datetime, timezone
 
 import decky
-from romm_deck import autoload, config, library, metadata, motion, presets, saves, session, systems
-from romm_deck.api import DownloadCancelled, DownloadInterrupted, RomM, RomMError, valid_address, version_warning
+from romm_deck import autoload, config, library, metadata, motion, plays, presets, saves, session, systems
+from romm_deck.api import DISK_MARGIN, DownloadCancelled, DownloadInterrupted, RomM, RomMError, valid_address, version_warning
 
 config.log = decky.logger  # shared code logs into Decky's plugin log
 
 DETAILS_MAX_AGE = 7 * 86400  # Steam page details are fetched again after a week...
 DETAILS_PAGE_AGE = 15 * 60   # ...or when the page is opened and they're older than 15 minutes
+# What set_progress may change on RomM (the user's own data on a game), and the values each takes.
+PROGRESS_STATUSES = (None, "incomplete", "finished", "completed_100", "retired", "never_playing")
+PROGRESS_FIELDS = {
+    "status": lambda v: v in PROGRESS_STATUSES,
+    "backlogged": lambda v: isinstance(v, bool),
+    "now_playing": lambda v: isinstance(v, bool),
+    "rating": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10,
+    "completion": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 100,
+}
 SAVE_MODES = {  # game_saves() mode -> (direction, force) for saves.sync
     "sync": ("both", False),  # newest wins
     "push": ("push", True),   # this PC wins
@@ -44,6 +55,7 @@ class Plugin:
         self.download_stops = {}  # rom_id -> threading.Event that cancels its download
         self._cover_failed = set()  # games whose missing cover was already logged
         self.loop.create_task(self.game_closed())  # a game left unfinished by a crash or power-off
+        self.loop.create_task(asyncio.to_thread(plays.try_send))  # play time RomM couldn't take before
         if not self._notes:
             self._notes = self.loop.create_task(self._pass_on_notifications())
 
@@ -99,6 +111,7 @@ class Plugin:
             decky.logger.info("RomM didn't say its version: %s", e)
             return {"ok": True}
         decky.logger.info("Connected to RomM %s", version)
+        self.loop.create_task(asyncio.to_thread(plays.try_send))
         warning = version_warning(version)
         return {"ok": True, "version": version, **({"warning": warning} if warning else {})}
 
@@ -291,6 +304,7 @@ class Plugin:
         rom_id = r["id"]
         await asyncio.to_thread(library.find_existing, [r])
         local = library.installed().get(str(rom_id))
+        space = None if local else await asyncio.to_thread(library.free_space, library.download_folder(r))
         return {
             "id": r["id"],
             "name": r.get("name") or r["fs_name_no_ext"],
@@ -311,7 +325,28 @@ class Plugin:
             "saves": saves.status(rom_id) if local and saves.emu_for(local) else None,
             "syncs": bool(local and saves.emu_for(local)),
             "about": {k: v for k, v in metadata.details(r).items() if k in ("developers", "release_date")},
+            "progress": _progress(r.get("rom_user")),
+            "played": plays.played().get(str(rom_id)),
+            # free space where it would download to (MB), so the page can say when it won't fit
+            "free_mb": round(space[0] / 1048576) if space else None,
+            "fits": not space or space[0] >= r["fs_size_bytes"] - library.partial_bytes(rom_id) + DISK_MARGIN,
         }
+
+    async def set_progress(self, rom_id, field, value):
+        """Change one thing RomM keeps about the user and this game: status, backlogged, now_playing,
+        rating (0-10, 0 = not rated) or completion (0-100). Returns {"ok", "progress"} or {"ok": False, "error"}."""
+        check = PROGRESS_FIELDS.get(field)
+        if not check or not check(value):
+            return {"ok": False, "error": "That can't be set"}
+        rom_id = library.resolve(rom_id)
+        try:
+            r = await asyncio.to_thread(lambda: RomM.from_settings().set_progress(rom_id, {field: value}))
+        except RomMError as e:
+            if e.status == 403:
+                return {"ok": False, "error": "RomM's token for this device is missing the roms.user.write permission. "
+                                              "Make a token with it in RomM, then Disconnect and pair again."}
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "progress": _progress(r)}
 
     def _preset_info(self, platform):
         """The controller preset offered for a platform on this device, for the game page, or None."""
@@ -354,6 +389,28 @@ class Plugin:
         games = sorted(library.installed().items(), key=lambda item: item[1]["name"].lower())
         return [{"id": int(k), "name": g["name"], "platform": g["platform"], "installed": True} for k, g in games]
 
+    async def drives(self):
+        """Free space on the drives games download to (the home page's Storage line)."""
+        return await asyncio.to_thread(_drives)
+
+    async def storage(self):
+        """The storage page: free space on the drives games download to, and every game on this PC with the
+        space it takes and when it was last played here (for choosing what to remove to make room)."""
+        def gather():
+            """Sizes and free space, in the worker thread (folders are walked to add them up)."""
+            drives = _drives()
+            played = plays.played()
+            games = []
+            for rid, g in library.installed().items():
+                p = played.get(rid) or {}
+                games.append({"id": int(rid), "name": g["name"], "platform": g["platform"], "installed": True,
+                              "size_mb": round(library.disk_bytes(g) / 1048576, 1), "last_played": p.get("last") or 0,
+                              "played_s": p.get("seconds") or 0, "running": session.running(rid)})
+            # least recently played first (never played here counts as oldest), the biggest first among equals
+            games.sort(key=lambda x: (x["last_played"], -x["size_mb"]))
+            return {"drives": drives, "games": games}
+        return await asyncio.to_thread(gather)
+
     # ---------- download / remove ----------
 
     async def download(self, rom_id, name=""):
@@ -392,13 +449,20 @@ class Plugin:
         (and whether that folder came from Ryujinx rather than being set here)."""
         s = config.load("settings")
         return {"steam_pages": s.get("steam_pages", True),
+                "send_play_time": plays.enabled(), "play_time": plays.status(),
                 "switch_extras_dir": str(library.extras_dir() or ""),
                 "switch_extras_dir_from_ryujinx": not s.get("switch_extras_dir") and bool(library.extras_dir())}
 
     async def set_option(self, key, value):
         """Change one of the settings options() returns (other keys are ignored)."""
-        if key not in ("switch_extras_dir", "steam_pages"):
+        if key not in ("switch_extras_dir", "steam_pages", "send_play_time"):
             return
+        if key == "send_play_time":
+            if not isinstance(value, bool):
+                return
+            if not value:  # off means nothing more goes to RomM, including what was waiting
+                with config.editing("plays-pending") as q:
+                    q.clear()
         s = config.load("settings")
         s[key] = value.strip() if isinstance(value, str) else value
         config.save("settings", s)
@@ -558,6 +622,8 @@ class Plugin:
             except Exception as e:
                 decky.logger.exception("Save sync failed for rom %s", rid)
                 failed.append(f"{games[rid]['name']}: {e}")
+        if rom_id is None:
+            await asyncio.to_thread(plays.try_send)
         return {"done": done, "failed": failed}
 
     # ---------- helper ----------
@@ -573,6 +639,46 @@ class Plugin:
 # ---------- helpers ----------
 
 _NotAsked = object()  # (RetroAchievements progress not asked for yet; None means "asked, none")
+
+
+def _drives():
+    """[{label, path, free_mb, total_mb}] for the drives games (and Switch updates & DLC) download to; a
+    drive both are on is listed once."""
+    places = [("Games", config.emudeck()["roms"])]
+    if library.extras_dir():
+        places.append(("Switch updates & DLC", library.extras_dir()))
+    drives, seen = [], set()
+    for label, folder in places:
+        space = library.free_space(folder)
+        if not space or space[2] in seen:
+            continue
+        seen.add(space[2])
+        drives.append({"label": label, "path": str(folder), "free_mb": round(space[0] / 1048576),
+                       "total_mb": round(space[1] / 1048576)})
+    return drives
+
+
+def _progress(rom_user):
+    """The user's own data on a game, as RomM keeps it (its rom_user), for the panel; RomM's last-played
+    time as epoch seconds (0 if never)."""
+    u = rom_user if isinstance(rom_user, dict) else {}
+    last = 0
+    if u.get("last_played"):
+        try:
+            when = re.sub(r"\.\d+", "", str(u["last_played"]).replace("Z", "+00:00"))  # (3.10 is picky)
+            dt = datetime.fromisoformat(when)
+            last = (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
+        except ValueError:
+            pass
+    status = u.get("status")
+    return {"status": status if status in PROGRESS_STATUSES else None, "backlogged": bool(u.get("backlogged")),
+            "now_playing": bool(u.get("now_playing")), "rating": _int(u.get("rating"), 0, 10),
+            "completion": _int(u.get("completion"), 0, 100), "last_played": last}
+
+
+def _int(v, low, high):
+    """A whole number from RomM kept within low..high (low if it isn't one)."""
+    return min(max(v, low), high) if isinstance(v, int) and not isinstance(v, bool) else low
 
 
 def _rom_for_app(app_id):
