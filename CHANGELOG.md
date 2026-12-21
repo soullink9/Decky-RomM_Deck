@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.0 (2026-12-21)
+
+### Added
+
+- **Play time goes to RomM.** Every game played through RomM Deck is sent to your RomM as a play session when it
+  closes (which game, when, and how long it was really played: time with the handheld asleep doesn't count).
+  RomM adds it to the game's play time, moves its last played and marks it as being played. If RomM can't be
+  reached the session waits on the handheld and goes later; RomM never counts one twice. Sessions under a minute,
+  or across a restart, aren't counted. **Send play time to RomM** on the home page turns it off. It only ever goes
+  to your own RomM.
+- **Your progress** on each game's page: set the game's status (playing, finished, completed 100%, retired, never
+  playing), rating, completion, backlog and now playing, saved straight to RomM. The page also shows the time played
+  on this handheld and when it was last played.
+- **Storage and Make room.** The home page shows the free space on the drive games download to. **Make room** lists
+  every game on this PC with the space it takes and when it was last played here, least recently played first (or
+  biggest first); choose some and remove them together, each with the usual checks that its saves are safe on RomM.
+- A game that won't fit in the free space says so on its page, with **Make room**, before you download it. The
+  storage page then says when enough has been chosen.
+
+### Needs
+
+- Play time and **Your progress** need the `roms.user.write` permission on RomM's token. Tokens made for earlier
+  versions don't have it: make a new token with it and pair again (everything else works without it, and play time
+  waits on the handheld until then).
+
 ## 0.5.15 (2026-12-20)
 
 ### Added
