@@ -66,7 +66,7 @@ async def run():
     check(r["relinked"] == ["Pokemon Platinum"] and r["lost"] == ["Some Pico Game"] and "61" in config.load("installed"),
           f"scan relinks moved games and reports ones RomM no longer has: {r}")
     g = await P.game(6)
-    check("error" in g and "no longer has" in g["error"], f"a game RomM lost says so plainly: {g}")
+    check(g["installed"] and "no longer has" in g["offline"], f"a game RomM lost still opens, and says so plainly: {g}")
 
     # ---- Switch games RomM keeps as base + update + DLC files ----
     def sw(id, name, base, upd, dlc):

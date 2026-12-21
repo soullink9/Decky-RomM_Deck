@@ -15,7 +15,7 @@ script that prints `PASS` or `FAIL` per check and exits non-zero if anything fai
 Helpers:
 
 - `backend/`: the steps of `test_plugin.py`, one module per area (downloads, save sync, game pages, Steam cards,
-  removing games, controller presets, running games, interrupted downloads, play time, storage, security). `backend/harness.py` builds the fake home and
+  removing games, controller presets, running games, interrupted downloads, play time, storage, RomM being off, security). `backend/harness.py` builds the fake home and
   loads the plugin; the other modules each have a `run()`. They run in the order `test_plugin.py` lists them, as
   one story: each step uses the games and saves the steps before it left, so one can't run on its own.
 - `mock_romm.py`: a fake RomM server with a small library, collections, saves, states, firmware, the

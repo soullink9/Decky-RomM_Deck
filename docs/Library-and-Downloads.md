@@ -12,6 +12,16 @@ The home page leads to your library four ways:
 Games already on the PC show a ✓ in every list. Opening a game shows its page: cover, platform, year, size,
 developer, whether it's on the PC, and when its saves last synced.
 
+Going back from a game returns you to it in the list. The list shows at once and is refreshed from RomM in the
+background.
+
+**Play.** A downloaded game's page has **Play**, which starts it through its Steam card, so its saves sync as
+usual. If you delete the card in Steam, the page offers **Add Steam card** again.
+
+**When RomM can't be reached**, games on this PC still open and play. Their page says what's wrong and shows
+what's kept on the handheld; the save buttons, BIOS download, progress and removing need RomM, and come back
+once **Try again** (or reopening the menu) reaches it.
+
 **Opens on the game you're on.** Open the Quick Access menu while you're on a game's Steam page, or while
 playing it, and the panel jumps straight to that game. This works for cards Steam ROM Manager made, too. It
 only checks when the menu opens, never while it's open, so nothing moves under you. Open the menu

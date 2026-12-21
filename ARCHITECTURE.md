@@ -111,6 +111,9 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
    name, the same name with another file type the emulator opens, a Switch title id in the name, or the same
    simplified name, and only when exactly one file fits. A wrong match would mix up two games' saves, so
    when in doubt it doesn't match.
+4. `Plugin.game` answers a game's page. If RomM can't (it's off, or lost the game) and the game is on this PC,
+   the same fields come from `installed.json` instead (`_kept_game`), with the reason in `offline`. The panel
+   keeps the last few lists it showed (`keptLists` in `src/index.tsx`), so going back is instant.
 
 ### Download and Steam card
 

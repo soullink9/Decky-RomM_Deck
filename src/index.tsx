@@ -8,7 +8,7 @@ import {
   React, useState, useEffect, useRef, PanelSection, PanelSectionRow, ButtonItem, TextField, ToggleField, Field, DropdownItem,
   staticClasses, Navigation, callable, addEventListener, removeEventListener, toast, useQuickAccessVisible, definePlugin,
 } from "./decky";
-import { addCard, removeCard, takeOver, takeOverAll, repairCards, cardIsGame } from "./cards";
+import { addCard, removeCard, takeOver, takeOverAll, repairCards, cardIsGame, cardExists, playCard } from "./cards";
 import { allowedLink } from "./links";
 import { currentGame } from "./current";
 import { Icon, Label, Cover, GameRow, Status, ago, duration, GREEN, AMBER, GREY } from "./ui";
@@ -29,6 +29,8 @@ type Game = Rom & {
   progress: Progress;
   played: { last: number; seconds: number; sessions: number } | null;  // play time on this PC
   free_mb: number | null; fits: boolean;  // (not on this PC yet) free space where it would go, and whether it fits
+  running: boolean;
+  offline: string;  // why RomM couldn't be asked about it, when this is only what's kept on this PC ("" = RomM answered)
 };
 /** What RomM keeps about you and a game (RomM's own fields; rating 0 = not rated). */
 type Progress = { status: string | null; backlogged: boolean; now_playing: boolean; rating: number; completion: number; last_played: number };
@@ -36,11 +38,12 @@ type Progress = { status: string | null; backlogged: boolean; now_playing: boole
 type StoredGame = Rom & { size_mb: number; last_played: number; played_s: number; running: boolean };
 /** A drive games download to. */
 type Drive = { label: string; path: string; free_mb: number; total_mb: number };
-/** Where the panel is: each page remembers the one to go back to. */
+/** Where the panel is: each page remembers the one to go back to. A list also remembers the row you
+ * opened from it (`focus`), to return to that row. */
 type Page =
   | { page: "home" }
-  | { page: "pick"; kind: "platforms" | "collections" }
-  | { page: "list"; title: string; kind: string; id: number | string; back: Page }
+  | { page: "pick"; kind: "platforms" | "collections"; focus?: string }
+  | { page: "list"; title: string; kind: string; id: number | string; back: Page; focus?: number }
   | { page: "game"; id: number; back: Page; playing?: boolean; appId?: number; auto?: boolean }
   | { page: "storage"; back: Page; need?: { name: string; mb: number } };
 /** What a backend method returns when it failed. */
@@ -103,6 +106,54 @@ function Back({ go }: { go: () => void }) {
 
 /** Did the backend answer with an error ({ error: "..." }) instead of data? */
 const isErr = (x: any): x is Err => x && typeof x === "object" && "error" in x;
+
+/** What a backend method answered, with a call that failed altogether turned into an { error } too, so a
+ * page always has something to show instead of "Loading…" for good. */
+const orError = <T,>(request: Promise<T | Err>): Promise<T | Err> =>
+  request.catch((e: unknown) => ({ error: `The plugin's background part didn't answer (${e})` }));
+
+/** Why a page couldn't load, and a button to try again. */
+function LoadProblem({ error, retry }: { error: string; retry: () => Promise<unknown> }) {
+  const [trying, setTrying] = useState(false);
+  return (
+    <>
+      <PanelSectionRow><Field description={error} /></PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={trying} onClick={async () => { setTrying(true); await retry(); setTrying(false); }}>
+          <Label icon="sync">{trying ? "Trying…" : "Try again"}</Label>
+        </ButtonItem>
+      </PanelSectionRow>
+    </>
+  );
+}
+
+// The lists shown last, so going back to one shows it at once (it's then refreshed quietly)
+const KEEP_LISTS = 6;
+const keptLists = new Map<string, any[]>();
+/** Remember a list, dropping the oldest when there are more than KEEP_LISTS. */
+function keepList(key: string, items: any[]) {
+  keptLists.delete(key);
+  keptLists.set(key, items);
+  if (keptLists.size > KEEP_LISTS) keptLists.delete(keptLists.keys().next().value!);
+}
+
+/** Back on a list: scroll to the row you opened from it and put the controller on it. Returns the ref for
+ * that row. `ready`: the list's rows are there. */
+function useReturnToRow(ready: boolean) {
+  const row = useRef(null as HTMLDivElement | null);
+  const returned = useRef(false);
+  useEffect(() => {
+    if (!ready || returned.current) return;
+    returned.current = true;  // once: a later refresh of the list mustn't move you
+    // after Steam has placed its own focus on the new page
+    const timer = setTimeout(() => {
+      row.current?.scrollIntoView({ block: "center" });
+      row.current?.querySelector<HTMLElement>("button, [tabindex]")?.focus();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [ready]);
+  return row;
+}
 
 /** A dangerous button's two-press confirmation: the first press arms it, and it disarms by itself
  * after 5 seconds, so a stray second press much later can't delete anything. */
@@ -209,13 +260,29 @@ function Home({ go, url, onDisconnect }: { go: (p: Page) => void; url: string; o
       <PanelSection title="RomM">
         <PlayTimeSwitch />
         <PanelSectionRow><Field label="Server" description={url} /></PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={async () => { await api.disconnect(); onDisconnect(); }}>
-            <Label icon="power">Disconnect</Label>
-          </ButtonItem>
-        </PanelSectionRow>
+        <DisconnectButton onDisconnect={onDisconnect} />
       </PanelSection>
     </>
+  );
+}
+
+/** Forget the RomM server and token, after a second press (pairing again needs a new code). */
+function DisconnectButton({ onDisconnect }: { onDisconnect: () => void }) {
+  const [confirm, setConfirm] = useConfirm();
+  /** Disconnect, and drop the lists kept from that server. */
+  const disconnect = async () => {
+    setConfirm(false);
+    await api.disconnect();
+    keptLists.clear();
+    onDisconnect();
+  };
+  return (
+    <PanelSectionRow>
+      <ButtonItem layout="below" onClick={() => (confirm ? disconnect() : setConfirm(true))}
+        description={confirm ? "You'll need a new pairing code to connect again. Your games and saves stay." : undefined}>
+        <Label icon="power">{confirm ? "Press again to disconnect" : "Disconnect"}</Label>
+      </ButtonItem>
+    </PanelSectionRow>
   );
 }
 
@@ -308,27 +375,38 @@ function AutoloadSection() {
 
 /** A list of RomM's platforms or collections; each opens its games. */
 function Pick({ view, go }: { view: Extract<Page, { page: "pick" }>; go: (p: Page) => void }) {
-  const [items, setItems] = useState(null as Collection[] | Err | null);
-  useEffect(() => { (view.kind === "platforms" ? api.platforms() : api.collections()).then(setItems); }, [view.kind]);
+  const [items, setItems] = useState((keptLists.get(view.kind) ?? null) as Collection[] | Err | null);
+  /** (Re)load the list. A failed refresh leaves a list that's already showing alone. */
+  const load = async () => {
+    const answer = await orError(view.kind === "platforms" ? api.platforms() : api.collections());
+    if (!isErr(answer)) keepList(view.kind, answer);
+    else if (keptLists.has(view.kind)) return;
+    setItems(answer);
+  };
+  useEffect(() => { load(); }, [view.kind]);
+  const returnTo = useReturnToRow(Array.isArray(items));
   const title = view.kind === "platforms" ? "Platforms" : "Collections";
 
   return (
     <PanelSection title={title}>
       <Back go={() => go({ page: "home" })} />
       {items === null && <PanelSectionRow><Field description="Loading…" /></PanelSectionRow>}
-      {isErr(items) && <PanelSectionRow><Field description={items.error} /></PanelSectionRow>}
+      {isErr(items) && <LoadProblem error={items.error} retry={load} />}
       {Array.isArray(items) && items.length === 0 && (
         <PanelSectionRow><Field description={`No ${title.toLowerCase()} in RomM yet`} /></PanelSectionRow>
       )}
       {Array.isArray(items) && items.map((c) => (
         <PanelSectionRow key={`${c.kind}-${c.id}`}>
-          <ButtonItem layout="below" onClick={() => go({ page: "list", title: c.name, kind: c.kind, id: c.id, back: view })}>
+          <div ref={view.focus === `${c.kind}-${c.id}` ? returnTo : undefined}>
+          <ButtonItem layout="below" onClick={() => go({ page: "list", title: c.name, kind: c.kind, id: c.id,
+            back: { ...view, focus: `${c.kind}-${c.id}` } })}>
             <span style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", textAlign: "left" }}>
               <Icon name={view.kind === "platforms" ? "grid" : "stack"} />
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
               <span style={{ fontSize: "12px", opacity: 0.6 }}>{c.count}{c.kind === "smart" ? " · smart" : ""}</span>
             </span>
           </ButtonItem>
+          </div>
         </PanelSectionRow>
       ))}
     </PanelSection>
@@ -356,18 +434,22 @@ async function removeGames(list: { id: number; name: string }[], step: (text: st
 /** A list of games (a platform, a collection, a search, or what's on this PC), with removing
  * several at once on the "On this PC" list. */
 function List({ view, go }: { view: Extract<Page, { page: "list" }>; go: (p: Page) => void }) {
-  const [roms, setRoms] = useState(null as Rom[] | Err | null);
+  const key = `${view.kind}:${view.id}`;
+  const [roms, setRoms] = useState((keptLists.get(key) ?? null) as Rom[] | Err | null);
   const [scanning, setScanning] = useState(false);
   const [choosing, setChoosing] = useState(false);       // picking games to remove
   const [chosen, setChosen] = useState([] as number[]);
   const [confirm, setConfirm] = useConfirm();
   const [removing, setRemoving] = useState("");           // "Removing 2 of 5: …"
-  /** (Re)load the list from the backend. */
-  const load = () => {
-    const request = view.kind === "installed" ? api.installed() : api.roms(view.kind, view.id);
-    return request.then(setRoms);
+  /** (Re)load the list from the backend. A failed refresh leaves a list that's already showing alone. */
+  const load = async () => {
+    const answer = await orError(view.kind === "installed" ? api.installed() : api.roms(view.kind, view.id));
+    if (!isErr(answer)) keepList(key, answer);
+    else if (keptLists.has(key)) return;
+    setRoms(answer);
   };
   useEffect(() => { load(); }, [view.kind, view.id]);
+  const returnTo = useReturnToRow(Array.isArray(roms));
 
   /** Match RomM's whole library against Emulation/roms (and relink games RomM deleted). */
   const scan = async () => {
@@ -398,7 +480,7 @@ function List({ view, go }: { view: Extract<Page, { page: "list" }>; go: (p: Pag
   /** A game in the list was pressed: choose it (when removing several) or open its page. */
   const pressed = (id: number) => {
     if (choosing) toggle(id);
-    else go({ page: "game", id, back: view });
+    else go({ page: "game", id, back: { ...view, focus: id } });
   };
   const all = Array.isArray(roms) ? roms.map((r) => r.id) : [];
   let removeLabel = `Remove ${chosen.length} selected`;
@@ -454,15 +536,17 @@ function List({ view, go }: { view: Extract<Page, { page: "list" }>; go: (p: Pag
         </>
       )}
       {roms === null && <PanelSectionRow><Field description="Loading…" /></PanelSectionRow>}
-      {isErr(roms) && <PanelSectionRow><Field description={roms.error} /></PanelSectionRow>}
+      {isErr(roms) && <LoadProblem error={roms.error} retry={load} />}
       {Array.isArray(roms) && roms.length === 0 && <PanelSectionRow><Field description="No games" /></PanelSectionRow>}
       {Array.isArray(roms) && roms.map((r) => (
         <PanelSectionRow key={r.id}>
-          <ButtonItem layout="below" disabled={!!removing} onClick={() => pressed(r.id)}>
-            <GameRow id={r.id} cover={r.cover} name={r.name} onPC={r.installed && view.kind !== "installed"}
-              sub={`${r.platform}${r.installed && view.kind !== "installed" ? " · on this PC" : ""}`}
-              selected={choosing ? chosen.includes(r.id) : undefined} />
-          </ButtonItem>
+          <div ref={view.focus === r.id ? returnTo : undefined}>
+            <ButtonItem layout="below" disabled={!!removing} onClick={() => pressed(r.id)}>
+              <GameRow id={r.id} cover={r.cover} name={r.name} onPC={r.installed && view.kind !== "installed"}
+                sub={`${r.platform}${r.installed && view.kind !== "installed" ? " · on this PC" : ""}`}
+                selected={choosing ? chosen.includes(r.id) : undefined} />
+            </ButtonItem>
+          </div>
         </PanelSectionRow>
       ))}
     </PanelSection>
@@ -470,8 +554,8 @@ function List({ view, go }: { view: Extract<Page, { page: "list" }>; go: (p: Pag
 }
 
 /** What the game page's status line says, and its dot's colour. */
-function gameState(game: Game, view: GamePageView, downloading: boolean): [string, string] {
-  if (view.playing) return ["Playing now", GREEN];
+function gameState(game: Game, playing: boolean, downloading: boolean): [string, string] {
+  if (playing) return ["Playing now", GREEN];
   if (downloading) return ["Downloading", "#1a9fff"];
   if (game.installed) return ["On this PC", GREEN];
   return ["In RomM, not on this PC", GREY];
@@ -519,14 +603,14 @@ function calibrationHint(busy: string, step: string, calibrated: boolean): strin
   return "Needed once before motion works: lay it flat, then stand it up facing you.";
 }
 
-/** One game: download, Steam card, controller preset, saves, BIOS, remove. */
+/** One game: play, download, Steam card, controller preset, saves, BIOS, remove. */
 function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
   const [game, setGame] = useState(null as Game | Err | null);
   const [progress, setProgress] = useState(null as number | null);
   const [busy, setBusy] = useState("");
   const [calibration, setCalibration] = useState("");  // the step the user is on, while calibrating
   /** (Re)load the game from the backend. */
-  const refresh = () => api.game(view.id).then((g: Game | Err) => {
+  const refresh = () => orError(api.game(view.id)).then((g: Game | Err) => {
     setGame(g);
     if (!isErr(g)) setProgress(g.downloading);
   });
@@ -549,6 +633,7 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
   // Same as the home page: keep the bar current while the menu is open (asks the plugin, not RomM)
   const visible = useQuickAccessVisible();
   const downloading = progress !== null;
+  useEffect(() => { if (visible) refresh(); }, [visible]);  // e.g. the game was closed since the menu was last open
   useEffect(() => {
     if (!visible || !downloading) return;
     let seen = false;  // (a download that's only just been asked for may not be listed yet)
@@ -566,17 +651,29 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
   /** Run one button's action: buttons are disabled meanwhile (`busy` names it), then the page reloads. */
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
-    await fn();
+    try { await fn(); } catch (e) { toast("RomM Deck", `That didn't work: ${e}`); }
     setBusy("");
     refresh();
   };
 
-  if (game === null) return <PanelSection><PanelSectionRow><Field description="Loading…" /></PanelSectionRow></PanelSection>;
-  if (isErr(game)) return <PanelSection><PanelSectionRow><Field description={game.error} /></PanelSectionRow></PanelSection>;
+  if (game === null || isErr(game)) {
+    return (
+      <PanelSection>
+        <Back go={() => go(view.back)} />
+        {game === null ? <PanelSectionRow><Field description="Loading…" /></PanelSectionRow>
+          : <LoadProblem error={game.error} retry={refresh} />}
+      </PanelSection>
+    );
+  }
+
+  const offline = !!game.offline;
+  const playing = view.playing || game.running;
+  // its card, unless someone deleted that in Steam: then the page offers to add one again
+  const card = game.app_id && cardExists(game.app_id) ? game.app_id : null;
 
   const year = game.about?.release_date ? String(new Date(game.about.release_date * 1000).getUTCFullYear()) : "";
   const size = sizeText(game.size_mb);
-  const [stateText, stateColor] = gameState(game, view, progress !== null);
+  const [stateText, stateColor] = gameState(game, playing, progress !== null);
 
   return (
     <>
@@ -598,6 +695,7 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
             </div>
           </div>
         </PanelSectionRow>
+        {offline && <LoadProblem error={`Showing what's kept on this PC. ${game.offline}`} retry={refresh} />}
         {progress !== null && <PanelSectionRow><Progress percent={progress} /></PanelSectionRow>}
         {progress !== null && (
           <PanelSectionRow>
@@ -611,6 +709,13 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
 
       {(game.installed || progress === null) && (
         <PanelSection title="Play">
+          {game.playable && card && !playing && progress === null && (
+            <PanelSectionRow>
+              <ButtonItem layout="below" disabled={!!busy} onClick={() => { Navigation.CloseSideMenus(); playCard(card); }}>
+                <Label icon="play">Play</Label>
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
           {!game.installed && progress === null && (
             <PanelSectionRow>
               <ButtonItem layout="below" onClick={() => { setProgress(0); api.download(game.id, game.name); }}
@@ -642,7 +747,7 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
             <PanelSectionRow><Field description="No emulator is set up for this platform here, so there's no Steam card." /></PanelSectionRow>
           )}
 
-          {game.playable && !game.app_id && view.appId && (
+          {game.playable && !card && view.appId && (
             <PanelSectionRow>
               <ButtonItem layout="below" disabled={!!busy}
                 description="Keeps this card, its artwork and playtime; it will pull saves before you play and push them after"
@@ -653,7 +758,7 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
                 })}><Label icon="card">Sync saves automatically with this card</Label></ButtonItem>
             </PanelSectionRow>
           )}
-          {game.playable && !game.app_id && !view.appId && (
+          {game.playable && !card && !view.appId && (
             <PanelSectionRow>
               <ButtonItem layout="below" disabled={!!busy} onClick={() => run("card", async () => { await addCard(game.id); refreshSteamPages(); })}
                 description="Already has an EmuDeck card? Open this menu from that card's Steam page instead, so it can sync with it">
@@ -666,13 +771,13 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
             <PanelSectionRow>
               <ToggleField label={<Label icon="gamepad">{game.preset.label}</Label>} checked={game.preset.on} disabled={!!busy}
                 description={[
-                  `${game.preset.about} Applies to every ${game.platform} game${view.playing ? ", from the next launch" : ""}.`,
+                  `${game.preset.about} Applies to every ${game.platform} game${playing ? ", from the next launch" : ""}.`,
                   game.preset.on ? game.preset.last : "",
                 ].filter(Boolean).join(" ")}
                 onChange={(on: boolean) => run("preset", async () => {
                   const r = await api.setPreset(game.preset!.platform, on);
                   // a running emulator has already read its settings, so a change reaches it at the next launch
-                  const when = view.playing ? ": from the next launch" : "";
+                  const when = playing ? ": from the next launch" : "";
                   if (!r.ok) toast(game.platform, r.error || "Failed");
                   else if (on) toast(game.platform, `Controller preset on${when}`);
                   else toast(game.platform, `Controller preset off${when}, all changes undone`);
@@ -699,13 +804,13 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
       {game.installed && game.playable && (
         <PanelSection title="Saves & states">
           <PanelSectionRow>
-            <Field description={view.playing
+            <Field description={playing
               ? "Quit the game before Pull: the emulator may write over it when it closes"
               : "Push and Pull keep the replaced copy on RomM as a backup"} />
           </PanelSectionRow>
           {SAVE_BUTTONS.map(([mode, label, desc, icon]) => (
             <PanelSectionRow key={mode}>
-              <ButtonItem layout="below" disabled={!!busy} description={desc}
+              <ButtonItem layout="below" disabled={!!busy || offline} description={desc}
                 onClick={() => run(mode, async () => {
                   const r = await api.gameSaves(game.id, mode);
                   toast(game.name, savesMessage(mode, label, r, game));
@@ -730,7 +835,7 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
           </PanelSectionRow>
         )}
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={!!busy} description="Downloads this platform's files from RomM into Emulation/bios"
+          <ButtonItem layout="below" disabled={!!busy || offline} description="Downloads this platform's files from RomM into Emulation/bios"
             onClick={() => run("bios", async () => {
               const r = await api.bios(game.platform_id);
               if (isErr(r)) toast("BIOS", r.error);
@@ -747,7 +852,7 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
             <Label icon="open">Open on RomM</Label>
           </ButtonItem>
         </PanelSectionRow>
-        {game.installed && <RemoveButton game={game} view={view} busy={busy} run={run} />}
+        {game.installed && <RemoveButton game={game} view={view} playing={playing} busy={busy} run={run} />}
       </PanelSection>
     </>
   );
@@ -784,9 +889,21 @@ function ProgressSection({ game }: { game: Game }) {
     game.played ? `Played ${duration(game.played.seconds)} on this PC, last ${ago(game.played.last)}` : "",
     p.last_played && (!game.played || Math.abs(p.last_played - game.played.last) > 120) ? `Last played anywhere ${ago(p.last_played)}` : "",
   ].filter(Boolean);
+  if (game.offline && !lines.length) return null;
   return (
     <PanelSection title="Your progress">
       {lines.length > 0 && <PanelSectionRow><Field description={lines.join(" · ")} /></PanelSectionRow>}
+      {game.offline ? null : <ProgressFields p={p} busy={busy} change={change} />}
+    </PanelSection>
+  );
+}
+
+/** What RomM keeps about you and the game, each with its control (not shown while RomM can't be reached). */
+function ProgressFields({ p, busy, change }: {
+  p: Progress; busy: boolean; change: (field: keyof Progress, value: string | number | boolean | null) => void;
+}) {
+  return (
+    <>
       <PanelSectionRow>
         <DropdownItem label="Status" disabled={busy} selectedOption={p.status}
           rgOptions={STATUSES.map(([data, label]) => ({ data, label }))}
@@ -811,7 +928,7 @@ function ProgressSection({ game }: { game: Game }) {
           description="RomM turns this on when you play it"
           onChange={(v: boolean) => change("now_playing", v)} />
       </PanelSectionRow>
-    </PanelSection>
+    </>
   );
 }
 
@@ -879,15 +996,22 @@ function lastPlayedText(g: StoredGame): string {
 /** The storage page: every game on this PC, least recently played first, with its size; choose some and
  * remove them together (each one exactly as from its own page, so saves are safe on RomM first). */
 function StoragePage({ view, go }: { view: Extract<Page, { page: "storage" }>; go: (p: Page) => void }) {
-  const [data, setData] = useState(null as { drives: Drive[]; games: StoredGame[] } | null);
+  const [data, setData] = useState(null as { drives: Drive[]; games: StoredGame[] } | Err | null);
   const [chosen, setChosen] = useState([] as number[]);
   const [confirm, setConfirm] = useConfirm();
   const [removing, setRemoving] = useState("");
   const [bySize, setBySize] = useState(false);
-  const load = () => api.storage().then(setData);
+  const load = () => orError(api.storage()).then(setData);
   useEffect(() => { load(); }, []);
 
-  if (!data) return <PanelSection title="Storage"><Back go={() => go(view.back)} /><PanelSectionRow><Field description="Adding up…" /></PanelSectionRow></PanelSection>;
+  if (!data || isErr(data)) {
+    return (
+      <PanelSection title="Storage">
+        <Back go={() => go(view.back)} />
+        {data ? <LoadProblem error={data.error} retry={load} /> : <PanelSectionRow><Field description="Adding up…" /></PanelSectionRow>}
+      </PanelSection>
+    );
+  }
 
   const games = bySize ? [...data.games].sort((a, b) => b.size_mb - a.size_mb) : data.games;
   const freed = data.games.filter((g) => chosen.includes(g.id)).reduce((n, g) => n + g.size_mb, 0);
@@ -1022,8 +1146,8 @@ function Progress({ percent, label }: { percent: number; label?: string }) {
 }
 
 /** Remove from this PC: two presses, and nothing is deleted unless RomM has every save. */
-function RemoveButton({ game, view, busy, run }: {
-  game: Game; view: GamePageView; busy: string; run: (label: string, fn: () => Promise<void>) => void;
+function RemoveButton({ game, view, playing, busy, run }: {
+  game: Game; view: GamePageView; playing: boolean; busy: string; run: (label: string, fn: () => Promise<void>) => void;
 }) {
   const [confirm, setConfirm] = useConfirm();
 
@@ -1041,15 +1165,17 @@ function RemoveButton({ game, view, busy, run }: {
     toast(game.name, `Removed. ${r.deleted?.length || 0} save files deleted, all safe on RomM${kept}`);
   });
 
+  let hint = "";
+  if (playing) hint = "Quit the game first";
+  else if (game.offline) hint = "Needs RomM: its saves have to be safe there first";
   let label = "Remove from this PC";
   if (busy === "remove") label = "Syncing and checking…";
   else if (confirm) label = "Press again to remove";
 
   return (
     <PanelSectionRow>
-      <ButtonItem layout="below" disabled={!!busy || view.playing} onClick={() => (confirm ? remove() : setConfirm(true))}
-        description={view.playing ? "Quit the game first"
-          : "Syncs saves and states, checks RomM has every one, then deletes the game, its saves and its Steam card. If anything isn't on RomM, nothing is deleted."}>
+      <ButtonItem layout="below" disabled={!!busy || playing || !!game.offline} onClick={() => (confirm ? remove() : setConfirm(true))}
+        description={hint || "Syncs saves and states, checks RomM has every one, then deletes the game, its saves and its Steam card. If anything isn't on RomM, nothing is deleted."}>
         <Label icon="trash" color="#ff6b6b">{label}</Label>
       </ButtonItem>
     </PanelSectionRow>

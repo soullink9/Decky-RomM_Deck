@@ -129,6 +129,23 @@ async function addToCollection(appId: number, names: string[]) {
   }
 }
 
+/** Is this card still in Steam? (Someone may have deleted it there.) Yes if Steam's library can't be asked. */
+export function cardExists(appId: number): boolean {
+  const store = (window as any).appStore;
+  if (!store?.allApps?.length) return true;
+  return !!store.GetAppOverviewByAppID?.(appId);
+}
+
+const LAUNCH_SOURCE = 100;  // what Steam is told the start came from: a click on a game in the library
+
+/** Start a game through its Steam card, exactly as Play on its Steam page does, so its saves sync. */
+export function playCard(appId: number) {
+  const overview = (window as any).appStore?.GetAppOverviewByAppID?.(appId);
+  // Steam starts games by a 64-bit "game id"; for a non-Steam game that's its app id and this fixed low half
+  const gameId = overview?.GetGameID?.() || String((BigInt(appId) << 32n) | 0x02000000n);
+  steamApps().RunGame(gameId, "", -1, LAUNCH_SOURCE);
+}
+
 /** Delete a card from Steam (nothing if `appId` is null). */
 export function removeCard(appId: number | null) {
   if (appId) steamApps().RemoveShortcut(appId);

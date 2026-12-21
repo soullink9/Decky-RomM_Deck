@@ -20,6 +20,7 @@ from romm_deck.api import DISK_MARGIN, DownloadCancelled, DownloadInterrupted, R
 
 config.log = decky.logger  # shared code logs into Decky's plugin log
 
+OFFLINE_AFTER = 8  # seconds to wait for RomM before a downloaded game's page opens without it
 DETAILS_MAX_AGE = 7 * 86400  # Steam page details are fetched again after a week...
 DETAILS_PAGE_AGE = 15 * 60   # ...or when the page is opened and they're older than 15 minutes
 # What set_progress may change on RomM (the user's own data on a game), and the values each takes.
@@ -282,16 +283,22 @@ class Plugin:
 
     async def game(self, rom_id):
         """Everything the panel's game page shows about one game. If RomM no longer has the game
-        but it's on this PC, it's moved to the RomM entry that matches its file (see relink)."""
+        but it's on this PC, it's moved to the RomM entry that matches its file (see relink). A game on
+        this PC whose RomM entry can't be read (RomM is off, say) still gets a page, from what's kept here."""
         rom_id = library.resolve(rom_id)
+        on_pc = library.installed().get(str(rom_id))
 
         def fetch(client):
             """The game from RomM, following a deleted entry to its replacement."""
+            usual_timeout = client.timeout
+            if on_pc:
+                client.timeout = OFFLINE_AFTER  # its page can do without RomM, so don't wait long for it
             try:
                 return client.rom(rom_id)
             except RomMError as e:
-                if e.status != 404 or not library.installed().get(str(rom_id)):
+                if e.status != 404 or not on_pc:
                     raise
+                client.timeout = usual_timeout
                 new_id = library.relink(client, rom_id)  # its RomM entry was deleted
                 if not new_id:
                     raise RomMError("RomM no longer has this game, and no other RomM game matches "
@@ -300,7 +307,7 @@ class Plugin:
 
         r = await self._call(fetch)
         if "error" in r:
-            return r
+            return await asyncio.to_thread(self._kept_game, rom_id, on_pc, r["error"]) if on_pc else r
         rom_id = r["id"]
         await asyncio.to_thread(library.find_existing, [r])
         local = library.installed().get(str(rom_id))
@@ -330,6 +337,27 @@ class Plugin:
             # free space where it would download to (MB), so the page can say when it won't fit
             "free_mb": round(space[0] / 1048576) if space else None,
             "fits": not space or space[0] >= r["fs_size_bytes"] - library.partial_bytes(rom_id) + DISK_MARGIN,
+            "running": bool(local) and session.running(str(rom_id)),
+            "offline": "",
+        }
+
+    def _kept_game(self, rom_id, local, why):
+        """A downloaded game's page without RomM: the same fields as `game`, from what's kept on this PC.
+        `why`: what went wrong asking RomM, shown on the page as "offline"."""
+        can_sync = bool(saves.emu_for(local))
+        return {
+            "id": rom_id, "name": local["name"], "platform": local["platform"], "platform_id": local.get("platform_id"),
+            "size_mb": round(library.disk_bytes(local) / 1048576),
+            "installed": True, "playable": bool(local.get("launch")), "app_id": local.get("app_id"),
+            "downloading": self.downloading.get(rom_id), "partial_bytes": 0,
+            "extras": 0, "extras_on_pc": 0, "extras_dir": "",  # (which updates & DLC there are, only RomM knows)
+            "preset": self._preset_info(local.get("system")),
+            "cover": "",  # (the copy saved on this PC is used)
+            "saves": saves.status(rom_id) if can_sync else None, "syncs": can_sync,
+            "about": {"developers": [], "release_date": None}, "progress": _progress(None),
+            "played": plays.played().get(str(rom_id)), "free_mb": None, "fits": True,
+            "running": session.running(str(rom_id)),
+            "offline": why,
         }
 
     async def set_progress(self, rom_id, field, value):

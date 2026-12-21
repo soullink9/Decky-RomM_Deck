@@ -43,5 +43,17 @@ set.length = 0; await C.repairCards();
 check(set.length === 0, "repair leaves cards that are already ours alone");
 check(await C.cardIsGame(101, 50) === true, "cardIsGame: the card that starts this game");
 check(await C.cardIsGame(102, 50) === false, "cardIsGame: a card for another game is never removed with it");
+
+// Play, and cards deleted in Steam
+const ran = [];
+window.SteamClient.Apps.RunGame = (...a) => ran.push(a);
+window.appStore.GetAppOverviewByAppID = (id) => (id === 101 ? { GetGameID: () => "433791697190912" } : undefined);
+C.playCard(101);
+check(JSON.stringify(ran) === '[["433791697190912","",-1,100]]', `Play starts the card by Steam's own game id: ${JSON.stringify(ran)}`);
+C.playCard(3000000001);
+check(ran[1][0] === String(3000000001n * 4294967296n + 33554432n), "...or the id worked out from its app id, if Steam doesn't give one");
+check(C.cardExists(101) && !C.cardExists(999), "cardExists: false for a card deleted in Steam");
+window.appStore.allApps = [];
+check(C.cardExists(999), "...but not while Steam's library isn't loaded (no second card gets made)");
 console.log(`\n${fails} failures`);
 process.exit(fails ? 1 : 0);
