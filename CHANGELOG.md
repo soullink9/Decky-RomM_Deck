@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.1 (2026-12-21)
+
+### Added
+
+- **Play** on a game's page starts the game through its Steam card, saves and all, without going to its Steam
+  page first.
+- **Games on this PC open without RomM.** When RomM can't be reached, or no longer has the game, its page shows
+  what's kept on the handheld and says why; you can still play it and change its controller preset. What needs
+  RomM (saves, BIOS files, removing) is greyed out until **Try again** reaches it.
+- **Lists keep your place.** Going back from a game shows the list at once, on the game you opened. The same goes
+  for platforms and collections.
+
+### Changed
+
+- **Disconnect** asks for a second press, and says a new pairing code will be needed.
+- A game whose Steam card was deleted in Steam offers **Add Steam card** again.
+
+### Fixed
+
+- A game's page that couldn't load showed only the error, with no **Back**, and came back each time the menu was
+  opened. Every page that can't load now has **Back** and **Try again**.
+- A page could stay on "Loading…", or its buttons greyed out, when the plugin's background part failed to answer.
+
 ## 0.6.0 (2026-12-21)
 
 ### Added
