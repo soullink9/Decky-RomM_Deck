@@ -488,6 +488,41 @@ def match_shortcut(client, app_id, exe, options):
     return None
 
 
+def collection_names(game):
+    """The names the Steam collection of an installed game's platform can have (see systems.COLLECTIONS)."""
+    return systems.COLLECTIONS.get(game["system"]) or [game["platform"]]
+
+
+def card_collections(cards):
+    """For each Steam card ({"app_id", "exe", "options"}), the names its platform's collection can have, or
+    None if the card isn't a game we can place. RomM isn't asked: a card RomM Deck knows goes by the
+    game's platform, any other by the folder in Emulation/roms that its command starts a file from."""
+    games = installed()
+    by_app = {g["app_id"]: g for g in games.values() if g.get("app_id")}
+    out = []
+    for card in cards:
+        ours = re.search(r'romm_launch\.py"?\s+(\d+)', card["options"])
+        game = by_app.get(card["app_id"]) or (games.get(str(resolve(ours[1]))) if ours else None)
+        out.append(collection_names(game) if game else _folder_collection(f'{card["exe"]} {card["options"]}'))
+    return out
+
+
+def _folder_collection(command):
+    """The collection names for the Emulation/roms folder a command starts a file from, or None."""
+    roms = config.emudeck()["roms"]
+    for root in dict.fromkeys((roms, roms.resolve())):
+        _, found, rest = command.partition(f"{root}/")
+        if not found:
+            continue
+        # EmuDeck links second names to a platform's folder (gamecube -> gc): try where the link goes too
+        first, _, after = rest.partition("/")
+        for path in (rest, f"{(root / first).resolve().name}/{after}"):
+            for slug, system in systems.SYSTEMS.items():
+                if path.startswith(system["folder"] + "/"):
+                    return systems.COLLECTIONS.get(slug)
+    return None
+
+
 def _card_starts(rom, path):
     """Does a card that starts `path` start this RomM game? Yes if `path` is one of its files on this
     PC (the game, or say its update .nsp), or a file inside its folder."""

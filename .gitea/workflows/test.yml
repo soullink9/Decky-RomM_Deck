@@ -62,7 +62,7 @@ jobs:
           pnpm install --frozen-lockfile
 
       - name: Frontend tests
-        run: node tests/test_cards.mjs && node tests/test_current.mjs && node tests/test_links.mjs
+        run: node tests/test_cards.mjs && node tests/test_collections.mjs && node tests/test_current.mjs && node tests/test_links.mjs
 
       - name: Build romm-deck.zip, and check Decky can install it
         run: pnpm run package

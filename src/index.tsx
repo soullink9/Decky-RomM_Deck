@@ -9,6 +9,7 @@ import {
   staticClasses, Navigation, callable, addEventListener, removeEventListener, toast, useQuickAccessVisible, definePlugin,
 } from "./decky";
 import { addCard, removeCard, takeOver, takeOverAll, repairCards, cardIsGame, cardExists, playCard } from "./cards";
+import { organize, type Organized } from "./collections";
 import { allowedLink } from "./links";
 import { currentGame } from "./current";
 import { Icon, Label, Cover, GameRow, Status, ago, duration, GREEN, AMBER, GREY } from "./ui";
@@ -75,7 +76,7 @@ const api = {
   setPreset: callable<[platform: string, on: boolean], { ok: boolean; error?: string }>("set_preset"),
   calibrateMotion: callable<[], { ok: boolean; error?: string }>("calibrate_motion"),
   options: callable<[], {
-    steam_pages: boolean; switch_extras_dir: string; switch_extras_dir_from_ryujinx: boolean;
+    steam_pages: boolean; collections: boolean; switch_extras_dir: string; switch_extras_dir_from_ryujinx: boolean;
     send_play_time: boolean; play_time: { waiting: number; error: string; sent_at: number };
   }>("options"),
   setProgress: callable<[id: number, field: string, value: string | number | boolean | null], { ok: boolean; error?: string; progress?: Progress }>("set_progress"),
@@ -348,6 +349,51 @@ function CardsButton() {
   );
 }
 
+/** What a check of Steam's collections did, for a popup. */
+function organizedText(r: Organized): string {
+  return [
+    r.added ? `${r.added} ${r.added === 1 ? "game" : "games"} added to ${r.into.join(", ")}` : "",
+    r.problems.join(". "),
+  ].filter(Boolean).join(". ") || "Every game is already in a collection";
+}
+
+/** Should cards go in their platform's collection by themselves? (On unless it's been switched off.) */
+const collecting = () => api.options().then((o) => o.collections !== false).catch(() => true);
+
+/** Keeping games in their platform's Steam collection: the switch, and a check to run now (src/collections.ts). */
+function CollectionsSettings() {
+  const [on, setOn] = useState(null as boolean | null);
+  const [state, setState] = useState("");
+  useEffect(() => { collecting().then(setOn); }, []);
+  /** Check every card, showing how far it's got, and say what was done. */
+  const check = async () => {
+    setState("Checking…");
+    try {
+      const r = await organize(10, (done, total) => setState(`Checking card ${done + 1} of ${total}…`));
+      const others = r.unknown ? `. ${r.unknown} other non-Steam ${r.unknown === 1 ? "card isn't a game" : "cards aren't games"} it knows` : "";
+      toast("Steam collections", organizedText(r) + others);
+    } catch (e) {
+      toast("Steam collections", `Couldn't check: ${e instanceof Error ? e.message : e}`);
+    }
+    setState("");
+  };
+  return (
+    <>
+      <PanelSectionRow>
+        <ToggleField label={<Label icon="stack">Keep games in collections</Label>} checked={!!on} disabled={on === null}
+          description="Downloads, and any game that isn't in a Steam collection yet, go in their platform's collection. Games you've put in one yourself stay where they are."
+          onChange={async (v: boolean) => { setOn(v); await api.setOption("collections", v); }} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={!!state} onClick={check}
+          description={state || "Finds games that aren't in any collection, EmuDeck's too, and adds them now"}>
+          <Label icon="search">Check for games without a collection</Label>
+        </ButtonItem>
+      </PanelSectionRow>
+    </>
+  );
+}
+
 /** "Steam cards & emulators": the settings that change things outside the plugin. */
 function AutoloadSection() {
   const [on, setOn] = useState(null as string[] | null);
@@ -361,6 +407,7 @@ function AutoloadSection() {
   return (
     <PanelSection title="Steam cards & emulators">
       <SteamPagesSwitch />
+      <CollectionsSettings />
       <CardsButton />
       <ExtrasFolder />
       <PanelSectionRow>
@@ -760,7 +807,11 @@ function GamePage({ view, go }: { view: GamePageView; go: (p: Page) => void }) {
           )}
           {game.playable && !card && !view.appId && (
             <PanelSectionRow>
-              <ButtonItem layout="below" disabled={!!busy} onClick={() => run("card", async () => { await addCard(game.id); refreshSteamPages(); })}
+              <ButtonItem layout="below" disabled={!!busy} onClick={() => run("card", async () => {
+                const { problem } = await addCard(game.id, await collecting());
+                refreshSteamPages();
+                if (problem) toast(game.name, `Card added, but not in a collection: ${problem}`);
+              })}
                 description="Already has an EmuDeck card? Open this menu from that card's Steam page instead, so it can sync with it">
                 <Label icon="card">Add Steam card</Label>
               </ButtonItem>
@@ -1250,7 +1301,14 @@ const PluginIcon = () => (
  * runs when the plugin unloads. Listeners that must work while the menu is closed live here. */
 export default definePlugin(() => {
   // Steam ROM Manager puts its own command back on cards when it runs; quietly take them back
-  setTimeout(() => repairCards().catch(() => {}), 15000);
+  const settle = setTimeout(async () => {
+    await repairCards().catch(() => {});
+    // then put games that aren't in any collection in their platform's, and say so only if some were added
+    // (a problem that's still there would otherwise pop up every time; it's in the log, and the button says it)
+    if (!(await collecting())) return;
+    const r = await organize(60).catch(() => null);
+    if (r?.added) toast("Steam collections", organizedText(r));
+  }, 15000);
 
   // RomM's details on these games' Steam pages (off switch: the panel's home page)
   let stopSteamPages = () => {};
@@ -1270,9 +1328,15 @@ export default definePlugin(() => {
   const onDownloaded = addEventListener("downloaded", async (id: number, r: { ok: boolean; cancelled?: boolean; name?: string; playable?: boolean; error?: string; extras?: number }) => {
     if (r.cancelled) return toast("Download cancelled", "Nothing of it was kept");
     if (!r.ok) return toast("Download failed", r.error || "");
-    if (r.playable) { await addCard(id); refreshSteamPages(); }
+    let added = "Downloaded";
+    if (r.playable) {
+      const { collection, problem } = await addCard(id, await collecting());
+      refreshSteamPages();
+      added = "Downloaded and added to " + (collection || "your library");
+      if (problem) added += `, but not to a collection: ${problem}`;
+    }
     const extras = r.extras ? ` (${r.extras} updates/DLC in their own folder)` : "";
-    toast(r.name || "Download", (r.playable ? "Downloaded and added to your library" : "Downloaded") + extras);
+    toast(r.name || "Download", added + extras);
   });
 
   return {
@@ -1281,6 +1345,7 @@ export default definePlugin(() => {
     content: <Content />,
     icon: <PluginIcon />,
     onDismount() {
+      clearTimeout(settle);
       removeEventListener("downloaded", onDownloaded);
       lifetime?.unregister?.();
       removeEventListener("notify", onNotify);

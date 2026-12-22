@@ -131,3 +131,22 @@ async def run():
     check(calls.strip() == f'dolphin 0 -b -e {ww["launch"]}', f"taken-over card runs its original command, env and all: {calls!r}")
     z = next(a for a in M.ASSETS["saves"] if a["rom_id"] == 3 and a["file_name"] == "dolphin-saves.romm.zip")
     check(b"gci-takeover" in zipfile.ZipFile(io.BytesIO(z["data"])).read("GC/USA/Card A/01-GZLE-gczelda.gci"), "…and its saves were pushed after playing")
+
+    # ---- which collection each card belongs in ----
+    ours = config.load("installed")["1"]["app_id"]
+    (ROMS / "gc").mkdir(exist_ok=True); (ROMS / "gamecube").symlink_to(ROMS / "gc")
+    cards = [{"app_id": ours, "exe": "", "options": ""},
+             {"app_id": 1, "exe": '"/usr/bin/python3"', "options": cmd["options"]},
+             {"app_id": 2, "exe": f'"{L}/cemu.sh"', "options": f'-f -g "{ROMS}/wiiu/roms/Not In RomM.wua"'},
+             {"app_id": 3, "exe": f'"{L}/dolphin-emu.sh"', "options": f"-b -e '{ROMS}/gamecube/Not In RomM.rvz'"},
+             {"app_id": 4, "exe": '"/usr/bin/flatpak"', "options": "run com.google.Chrome"},
+             {"app_id": 5, "exe": f'"{L}/x.sh"', "options": f'"{ROMS}/some-other-system/Game.bin"'},
+             {"app_id": 6, "exe": f'"{L}/x.sh"', "options": f'"{ROMS}/gbc/Not In RomM.gbc"'}]
+    names = [n and n[0] for n in await P.card_collections(cards)]
+    check(names == ["Nintendo Game Boy Advance", "Nintendo GameCube", "Nintendo Wii U", "Nintendo GameCube", None, None, "Nintendo Game Boy Color"],
+          f"collections: by RomM Deck's own records, else by the folder in roms (also through a link); apps get none: {names}")
+    (ROMS / "gamecube").unlink()
+    check((await P.options())["collections"] is True, "keeping games in collections is on by default")
+    await P.set_option("collections", "yes"); check((await P.options())["collections"] is True, "only true or false change it")
+    await P.set_option("collections", False); check((await P.options())["collections"] is False, "its off switch is remembered")
+    await P.set_option("collections", True)

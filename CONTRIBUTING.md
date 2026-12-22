@@ -63,7 +63,7 @@ You need Node.js, [pnpm](https://pnpm.io) and Python 3.10 or newer (`npm install
 - `tests/test_motion.py`: the motion sensor, calibration and the motion server.
 - `tests/test_release.py`: the release scripts: the version check and notes, the Decky install check, the Decky
   store (merged with a fake official store), and publishing on Gitea against a fake Gitea server.
-- `tests/test_cards.mjs`, `tests/test_current.mjs`: the frontend's Steam card handling, against a stand-in for
+- `tests/test_cards.mjs`, `tests/test_collections.mjs`, `tests/test_current.mjs`: the frontend's Steam card handling, against a stand-in for
   Steam.
 - `tests/test_links.mjs`: which web pages the frontend agrees to open.
 

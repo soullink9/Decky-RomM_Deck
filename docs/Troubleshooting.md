@@ -107,6 +107,11 @@ Decky got something that isn't the plugin's zip. Use the address in
 [Installation](Installation.md#installing-the-plugin), which ends in `/romm-deck.zip`; the address of a
 release's page doesn't work. A pre-release isn't the latest release, so use the address in its release notes.
 
+**A game isn't in any Steam collection.**
+Press **Check for games without a collection** on the home page; the popup says what it did. If Steam wouldn't take
+a game, the reason is in Decky's log for RomM Deck, on a line starting with `Steam collections:`. A dynamic
+collection with the platform's name can't be added to, because Steam fills it itself: rename that one.
+
 **My EmuDeck card went back to its old command.**
 Steam ROM Manager puts its own commands back when it runs. RomM Deck takes the card back the next time it loads,
 or press **Sync saves on all my Steam cards**.

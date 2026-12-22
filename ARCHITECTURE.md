@@ -73,6 +73,8 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 | `defaults/bin/romm_motion.py` | The motion server process a preset starts for one game (installed as `bin/romm_motion.py`) |
 | `src/index.tsx` | The Quick Access panel and the plugin's frontend entry point |
 | `src/cards.ts` | Making Steam cards, and taking over existing ones (EmuDeck's) |
+| `src/steamcards.ts` | Reading the non-Steam cards in Steam's library |
+| `src/collections.ts` | Steam collections: putting each card in its platform's, and finding cards in none |
 | `src/current.ts` | Which game the user is on, so the panel can open on it |
 | `src/links.ts` | Which web pages the plugin may open: the RomM server's, and the sites RomM links games to |
 | `src/steampage.tsx` | RomM's details, screenshots, links and Activity on Steam's game pages |
@@ -134,6 +136,12 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
    Their original command is saved in `installed.json`, and the launcher runs exactly that command, so
    names, artwork and playtime stay. Steam ROM Manager puts its own command back when it runs, so the
    frontend checks the taken-over cards again 15 seconds after it loads (`cards.repairCards`).
+
+5. A card's collection (`src/collections.ts`) is set through Steam's own `collectionStore`, which has no public
+   documentation. Games go in through a collection's `AsDragDropCollection()` (null for a dynamic one), and saving
+   a new collection replaces one with the same name, so nothing is created until Steam has loaded the user's.
+   Changes run one at a time and are read back. After `cards.repairCards`, `organize` looks for cards in no
+   collection; `library.card_collections` answers which platform each belongs to, without asking RomM.
 
 ### Playing a game
 

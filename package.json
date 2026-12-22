@@ -9,7 +9,7 @@
     "build": "rollup -c",
     "watch": "rollup -c -w",
     "package": "rollup -c && sh package.sh",
-    "test": "python3 tests/test_plugin.py && python3 tests/test_motion.py && python3 tests/test_release.py && node tests/test_cards.mjs && node tests/test_current.mjs && node tests/test_links.mjs"
+    "test": "python3 tests/test_plugin.py && python3 tests/test_motion.py && python3 tests/test_release.py && node tests/test_cards.mjs && node tests/test_collections.mjs && node tests/test_current.mjs && node tests/test_links.mjs"
   },
   "devDependencies": {
     "@decky/rollup": "1.0.2",

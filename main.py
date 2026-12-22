@@ -473,17 +473,19 @@ class Plugin:
     # ---------- settings ----------
 
     async def options(self):
-        """The home page's settings: Steam pages on/off, and the Switch updates & DLC folder
+        """The home page's settings: Steam pages and collections on/off, and the Switch updates & DLC folder
         (and whether that folder came from Ryujinx rather than being set here)."""
         s = config.load("settings")
-        return {"steam_pages": s.get("steam_pages", True),
+        return {"steam_pages": s.get("steam_pages", True), "collections": s.get("collections", True),
                 "send_play_time": plays.enabled(), "play_time": plays.status(),
                 "switch_extras_dir": str(library.extras_dir() or ""),
                 "switch_extras_dir_from_ryujinx": not s.get("switch_extras_dir") and bool(library.extras_dir())}
 
     async def set_option(self, key, value):
         """Change one of the settings options() returns (other keys are ignored)."""
-        if key not in ("switch_extras_dir", "steam_pages", "send_play_time"):
+        if key not in ("switch_extras_dir", "steam_pages", "send_play_time", "collections"):
+            return
+        if key == "collections" and not isinstance(value, bool):
             return
         if key == "send_play_time":
             if not isinstance(value, bool):
@@ -568,8 +570,16 @@ class Plugin:
         game = library.installed().get(str(rom_id))
         if not game or not game.get("launch"):
             return None
-        collections = systems.COLLECTIONS.get(game["system"]) or [game["platform"]]
-        return {"name": game["name"], "collections": collections, **library.shortcut(rom_id)}
+        return {"name": game["name"], "collections": library.collection_names(game), **library.shortcut(rom_id)}
+
+    async def card_collections(self, cards):
+        """For each Steam card ({app_id, exe, options}), the names its platform's collection can have, or
+        None for a card that isn't a game (see library.card_collections)."""
+        return await asyncio.to_thread(library.card_collections, cards)
+
+    async def log_collections(self, text):
+        """What a check of Steam's collections did, or why Steam didn't take a card (for fixing that)."""
+        decky.logger.info("Steam collections: %s", str(text)[:4000])
 
     async def set_app_id(self, rom_id, app_id):
         """Remember the Steam card the frontend just made for a game."""

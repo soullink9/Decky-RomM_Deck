@@ -35,7 +35,7 @@ home page shows everything that's downloading with a progress bar.
 When it's done the game is in its platform's folder under `Emulation/roms` (see
 [Platforms and Emulators](Platforms-and-Emulators.md)), and gets a **Steam card** with RomM's cover art, in
 the same Steam collection Steam ROM Manager uses (for example "Nintendo Game Boy Advance"), so it sits with
-your other games. A popup says when it's done.
+your other games. A popup says when it's done, and which collection it went in.
 
 - Games RomM keeps as several files (multi-disc games, PS3 games) arrive as a folder, with the right file
   chosen for the emulator to open (an `.m3u` playlist, for example).
@@ -98,6 +98,25 @@ one RomM entry, even if RomM has duplicates.
 **Moved or deleted RomM entries.** If RomM no longer has a game (you deleted a duplicate, say), opening the
 game or running **Find games already on this PC** moves it to the RomM entry with the same file, with its
 Steam card and save history. Cards keep working, because old RomM ids are forwarded.
+
+## Steam collections
+
+**Keep games in collections** (home page, on by default) keeps every game in its platform's Steam collection, so
+the same game on two platforms is easy to tell apart:
+
+- a downloaded game goes in as its card is made;
+- each time the plugin loads (when Steam starts, for example), any game card that isn't in a collection is added
+  to its platform's.
+
+**Check for games without a collection** runs that check at once, also when the switch is off.
+
+It covers cards RomM Deck made, and any other card that starts a file from a platform's folder in
+`Emulation/roms` (EmuDeck's cards), whether or not RomM has the game. Other non-Steam cards, like a browser, are
+left alone. So is a game that's already in one of your own collections: it's never moved or taken out. Favorites
+and dynamic collections don't count as a collection here, since they don't say where a game belongs.
+
+The collection is the one [Steam ROM Manager uses for the platform](Platforms-and-Emulators.md): yours if you
+have it, or a new one. If you've renamed a platform's collection, new games go in one with the usual name.
 
 ## Your existing Steam cards
 

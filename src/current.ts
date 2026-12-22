@@ -1,6 +1,6 @@
 // Which game the user is on: the one running, or the Steam page they have open.
 import { callable } from "./decky";
-import { appDetails } from "./cards";
+import { appDetails } from "./steamcards";
 
 const matchApp = callable<[appId: number, exe: string, options: string], number | null>("match_app");
 

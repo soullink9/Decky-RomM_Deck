@@ -1,11 +1,11 @@
 // Steam library cards: make new ones for downloads, or take over existing ones (EmuDeck's)
 // so they start through RomM Deck's launcher, which syncs saves before and after playing.
 import { steamApps, callable, sleep } from "./decky";
+import { appDetails, SHORTCUT, type Details } from "./steamcards";
+import { addToCollection, reason } from "./collections";
 
 /** A card's command as the backend gives it (Python's names). */
 type Command = { exe: string; start_dir: string; options: string };
-/** A card's command as Steam reports it for an existing card. */
-type Details = { exe: string; options: string; startDir: string };
 
 const getCard = callable<[romId: number], (Command & { name: string; collections: string[] }) | null>("card");
 const getCover = callable<[romId: number], { data: string; ext: "png" | "jpg" } | null>("cover");
@@ -13,35 +13,6 @@ const setAppId = callable<[romId: number, appId: number]>("set_app_id");
 const matchApp = callable<[appId: number, exe: string, options: string], number | null>("match_app");
 const backendTakeOver = callable<[romId: number, appId: number, exe: string, options: string, startDir: string], Command | { error: string }>("take_over");
 const takenOver = callable<[], { rom_id: number; app_id: number }[]>("taken_over");
-
-const SHORTCUT = 1073741824; // Steam's app type for non-Steam games
-
-/** Steam's app details, cut down to the card's command (null if Steam gave nothing). */
-function toDetails(d: any): Details | null {
-  if (!d) return null;
-  return {
-    exe: d.strShortcutExe || "",
-    options: d.strShortcutLaunchOptions || d.strLaunchOptions || "",
-    startDir: d.strShortcutStartDir || "",
-  };
-}
-
-/** A card's command, as Steam has it. Steam only hands over a card's details through a callback,
- * so this waits for it (3 s at most; null if Steam doesn't answer). */
-export function appDetails(appId: number): Promise<Details | null> {
-  return new Promise((resolve) => {
-    const done = (d: any) => resolve(toDetails(d));  // (called once: from the cache, Steam, or the timeout)
-    const cached = (window as any).appDetailsStore?.GetAppDetails?.(appId);
-    if (cached?.strShortcutExe) return done(cached);
-    let reg: any;
-    const timer = setTimeout(() => { reg?.unregister?.(); done(null); }, 3000);
-    reg = steamApps().RegisterForAppDetails(appId, (d: any) => {
-      clearTimeout(timer);
-      reg?.unregister?.();
-      done(d);
-    });
-  });
-}
 
 /** Does this card already start through RomM Deck's launcher? */
 const isOurs = (d: Details) => d.options.includes("romm_launch.py");
@@ -94,10 +65,11 @@ export async function repairCards() {
   }
 }
 
-/** Add a new card for a game that has none. */
-export async function addCard(romId: number) {
+/** Add a new card for a game that has none, in its platform's collection unless `collect` is off. Returns the
+ * collection it went in, or why it didn't. */
+export async function addCard(romId: number, collect: boolean): Promise<{ collection?: string; problem?: string }> {
   const card = await getCard(romId);
-  if (!card) return; // downloaded, but no emulator is set up for this platform
+  if (!card) return {}; // downloaded, but no emulator is set up for this platform
   const apps = steamApps();
   const appId: number = await apps.AddShortcut(card.name, card.exe, card.start_dir, card.options);
   await sleep(500); // Steam ignores most AddShortcut arguments, so set each one after it settles
@@ -106,27 +78,10 @@ export async function addCard(romId: number) {
   await setAppId(romId, appId);
   const cover = await getCover(romId);
   if (cover) await apps.SetCustomArtworkForApp(appId, cover.data, cover.ext, 0); // 0 = portrait grid
-  await addToCollection(appId, card.collections).catch(() => {});
-}
-
-/** Put a card in its platform's collection, like Steam ROM Manager does.
- *  Uses the first of `names` that already exists in Steam, or creates the first one. */
-async function addToCollection(appId: number, names: string[]) {
-  const w = window as any;
-  const store = w.collectionStore;
-  let app = null;
-  for (let i = 0; i < 20 && !app; i++) { // a new card takes a moment to show up in Steam's list
-    app = w.appStore.GetAppOverviewByAppID(appId);
-    if (!app) await sleep(250);
-  }
-  if (!store || !app) return;
-  const existing = names.map((n) => store.GetUserCollectionsByName(n)?.[0]).find(Boolean);
-  if (existing) {
-    existing.AddApps([app]);
-    await existing.Save();
-  } else {
-    await store.NewUnsavedCollection(names[0], undefined, [app]).Save();
-  }
+  if (!collect) return {};
+  try {
+    return { collection: await addToCollection(appId, card.collections) };
+  } catch (e) { return { problem: reason(e) }; }
 }
 
 /** Is this card still in Steam? (Someone may have deleted it there.) Yes if Steam's library can't be asked. */

@@ -20,7 +20,8 @@ commands.
 **Beta (0.6.1).** Built and tested on a ROG Xbox Ally X with Bazzite, EmuDeck and RomM 5.4.1.
 
 - **Download games** from RomM into the right `Emulation/roms` folder, with a Steam card, cover art and
-  the same Steam collection Steam ROM Manager uses. Games already on the PC are recognised.
+  the same Steam collection Steam ROM Manager uses. Games already on the PC are recognised, and any that are in
+  no Steam collection are put in their platform's.
 - **Sync saves and save states** with RomM: pulled before you play, pushed after, however the game is
   closed. No version of a save is ever thrown away.
 - **Keep your EmuDeck cards.** Existing cards can sync saves too, keeping their names, artwork and playtime.
@@ -96,6 +97,9 @@ Work from other people this project uses or learned from:
   of EmuDeck's default emulator configuration.
 - **[Dolphin](https://github.com/dolphin-emu/dolphin)**: its source documents the command-line settings and
   Wii Remote messages the real Wii Remote preset uses.
+- **[decky-collection-creator](https://github.com/foXaCe/decky-collection-creator)** and
+  **[steam-mcp](https://github.com/sjmatta/steam-mcp)**: their READMEs describe how Steam's own collection store
+  behaves. No code was taken from them.
 - **[Decky Plugin Store](https://github.com/SteamDeckHomebrew/decky-plugin-store)** (Steam Deck Homebrew): the
   store format the release scripts write for a self-hosted Decky store.
 - **[Material Design Icons](https://github.com/google/material-design-icons)** (Google, Apache 2.0): the
