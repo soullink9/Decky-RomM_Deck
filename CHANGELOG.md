@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 (2026-12-22)
+
+### Added
+
+- **Keep games in collections** (home page, on by default): each time the plugin loads, any game card that isn't in
+  a Steam collection goes in its platform's ("Nintendo 64", "Sony PlayStation 2"), so the same game on two
+  platforms is easy to tell apart. This covers EmuDeck's cards too, and games RomM doesn't have. A game that's
+  already in one of your own collections stays where you put it.
+- **Check for games without a collection** does the same at once, and says what it added and where.
+
+### Fixed
+
+- Downloaded games could end up in no collection at all: the plugin added them in a way Steam can ignore, and
+  didn't say it had failed. It now checks that Steam really has the game in the collection. The popup after a
+  download names the collection, or says why the game isn't in one.
+- Several downloads finishing together could each make the same new collection.
+
 ## 0.6.1 (2026-12-21)
 
 ### Added
