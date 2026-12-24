@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.1 (2026-12-24)
+
+Nothing changes in how the plugin works.
+
+### Security
+
+- Updated the tools that build the plugin, which clears the security alerts about two of them (`minimatch` and
+  `glob`). They were never part of the installed plugin.
+
 ## 0.7.0 (2026-12-22)
 
 ### Added
