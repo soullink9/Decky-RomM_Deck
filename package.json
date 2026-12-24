@@ -14,13 +14,18 @@
   "devDependencies": {
     "@decky/rollup": "1.0.2",
     "@decky/ui": "5.0.4",
-    "@types/react": "19.1.1",
-    "rollup": "4.71.0",
+    "@types/react": "19.1.17",
+    "rollup": "4.71.1",
     "typescript": "5.9.3"
   },
   "dependencies": {
     "@decky/api": "1.2.0",
     "tslib": "2.9.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "@rollup/plugin-commonjs>glob": "14.0.9"
+    }
   },
   "license": "BSD-3-Clause"
 }

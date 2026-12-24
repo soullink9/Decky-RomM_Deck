@@ -95,7 +95,7 @@ at once are edited under a file lock (`config.editing`, `saves._locked`).
 | `scripts/build_zip.py` | Zips the plugin reproducibly (fixed dates, sorted entries, plain permissions, stored), so Gitea's and GitHub's builds of a release are byte-for-byte the same |
 | `scripts/publish_gitea_release.py` | Creates or updates the Gitea release and uploads the zip, through Gitea's API (standard library only) |
 | `scripts/check_package.py` | Checks `romm-deck.zip` the way Decky's installer reads it (one folder, `plugin.json` inside it, the files Decky loads), run by every `package.sh` |
-| `package.json`, `pnpm-lock.yaml`, `rollup.config.js`, `tsconfig.json`, `package.sh` | The build, as in Decky's plugin template: Rollup with Decky's preset (`@decky/rollup`) bundles `src/` into `dist/index.js`; `package.sh` zips the plugin (with `defaults/` at its top level, as Decky's build does) and checks the zip |
+| `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (a safer version of one build tool), `rollup.config.js`, `tsconfig.json`, `package.sh` | The build, as in Decky's plugin template: Rollup with Decky's preset (`@decky/rollup`) bundles `src/` into `dist/index.js`; `package.sh` zips the plugin (with `defaults/` at its top level, as Decky's build does) and checks the zip |
 | `decky.pyi` | Type hints for the `decky` module Decky Loader gives the backend (from Decky's plugin template; not shipped) |
 
 ## How data flows

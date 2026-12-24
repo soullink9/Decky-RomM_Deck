@@ -1,0 +1,7 @@
+packages: ["."]
+# @decky/rollup's newest version still asks for an old plugin-commonjs, whose glob 10 (and the minimatch 9 that
+# brings) have known security problems, fixed only in later major versions. This is only used while building.
+# Keep it the same as "pnpm" > "overrides" in package.json: newer pnpm reads this file, and pnpm 9 (which the
+# Decky store's build uses) reads that one. Drop both once `pnpm audit` is clean without them.
+overrides:
+  "@rollup/plugin-commonjs>glob": 14.0.9
