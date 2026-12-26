@@ -1,0 +1,134 @@
+[
+  {
+    "name": "RomM Deck",
+    "versions": [
+      {
+        "name": "0.7.1",
+        "tag": "v0.7.1",
+        "hash": "dbc2cedeede0b8fe5bbaed441c9270cb2979b64ff63009d0124e5a654caa3f8b",
+        "created": "2026-12-24T09:25:17+00:00",
+        "github_hash": "dbc2cedeede0b8fe5bbaed441c9270cb2979b64ff63009d0124e5a654caa3f8b"
+      },
+      {
+        "name": "0.7.0",
+        "tag": "v0.7.0",
+        "hash": "0d48c80828830fbba5e109587b7ca53cb7bb6d4110bf4923882a663dfb495772",
+        "created": "2026-12-22T12:45:24+00:00",
+        "github_hash": "0d48c80828830fbba5e109587b7ca53cb7bb6d4110bf4923882a663dfb495772"
+      },
+      {
+        "name": "0.6.1",
+        "tag": "v0.6.1",
+        "hash": "ba32019165672ffcca3756cbbbaf6c3d0c6c067caa07fcf00d81d3057d9a7f04",
+        "created": "2026-12-21T21:44:59+00:00",
+        "github_hash": "ba32019165672ffcca3756cbbbaf6c3d0c6c067caa07fcf00d81d3057d9a7f04"
+      },
+      {
+        "name": "0.6.0",
+        "tag": "v0.6.0",
+        "hash": "49fd2f0769742d5ece07e2f8d95a9c53d0d339df692eaf1d6bc01789b5cfafd3",
+        "created": "2026-12-21T12:42:07+00:00",
+        "github_hash": "49fd2f0769742d5ece07e2f8d95a9c53d0d339df692eaf1d6bc01789b5cfafd3"
+      },
+      {
+        "name": "0.5.15",
+        "tag": "v0.5.15",
+        "hash": "f9bbbf10ab3f4dcd1cdbee8dc1e6df429a18a0aa7bb12822a4a96468001376a1",
+        "created": "2026-12-20T03:11:48+00:00",
+        "github_hash": "f9bbbf10ab3f4dcd1cdbee8dc1e6df429a18a0aa7bb12822a4a96468001376a1"
+      },
+      {
+        "name": "0.5.14",
+        "tag": "v0.5.14",
+        "hash": "5955b214a131b7e2e8d01fcdfd70bddc6d3a79b444e2f907dca88d6681dab179",
+        "created": "2026-12-14T18:35:27+00:00",
+        "github_hash": "5955b214a131b7e2e8d01fcdfd70bddc6d3a79b444e2f907dca88d6681dab179"
+      },
+      {
+        "name": "0.5.13",
+        "tag": "v0.5.13",
+        "hash": "5cde6dc72b290820410d28464c7304bd4b77f0daa80d5224f07d81de61debca0",
+        "created": "2026-12-13T22:12:39+00:00",
+        "github_hash": "5cde6dc72b290820410d28464c7304bd4b77f0daa80d5224f07d81de61debca0"
+      },
+      {
+        "name": "0.5.12",
+        "tag": "v0.5.12",
+        "hash": "abfd99c97d52d67a4d72ef053a6e92396d0a18be925222c55e8198825ff7d550",
+        "created": "2026-12-13T00:38:19+00:00",
+        "github_hash": "abfd99c97d52d67a4d72ef053a6e92396d0a18be925222c55e8198825ff7d550"
+      },
+      {
+        "name": "0.5.11",
+        "tag": "v0.5.11",
+        "hash": "dfe6733f3da84aea0fec8ed7079471c56c0db5e8b265527109fe78ca8cc08d15",
+        "created": "2026-12-12T20:27:58+00:00",
+        "github_hash": "dfe6733f3da84aea0fec8ed7079471c56c0db5e8b265527109fe78ca8cc08d15"
+      },
+      {
+        "name": "0.5.10",
+        "tag": "v0.5.10",
+        "hash": "c13dee7e0afe03deefd6cd6be867199b5d9272690c31203daaaa67a2bee383a6",
+        "created": "2026-11-29T01:02:42+00:00",
+        "github_hash": "c13dee7e0afe03deefd6cd6be867199b5d9272690c31203daaaa67a2bee383a6"
+      },
+      {
+        "name": "0.5.9",
+        "tag": "v0.5.9",
+        "hash": "871aa8d4134cc11ce662ec2f6941b7537695efa1531697d0b8cc5898430c8dbb",
+        "created": "2026-11-25T23:41:42+00:00",
+        "github_hash": "871aa8d4134cc11ce662ec2f6941b7537695efa1531697d0b8cc5898430c8dbb"
+      },
+      {
+        "name": "0.5.8",
+        "tag": "v0.5.8",
+        "hash": "1a296d44542ab53178c99bf77618a752c98454bedb982795e0bcdb1842f7e9f9",
+        "created": "2026-11-22T22:12:44+00:00",
+        "github_hash": "1a296d44542ab53178c99bf77618a752c98454bedb982795e0bcdb1842f7e9f9"
+      },
+      {
+        "name": "0.5.7",
+        "tag": "v0.5.7",
+        "hash": "60d22854026876b34f47b50bc6c2304f4ac6a22a63fbf6f4109c8f36ba04617c",
+        "created": "2026-11-22T22:11:24+00:00"
+      },
+      {
+        "name": "0.5.6",
+        "tag": "v0.5.6",
+        "hash": "284f9fe15d3cb5ac5383b4b51b5a97f1e5268b23dc4b7626d45a2dd286540461",
+        "created": "2026-11-16T13:20:27+00:00",
+        "github_hash": "284f9fe15d3cb5ac5383b4b51b5a97f1e5268b23dc4b7626d45a2dd286540461"
+      },
+      {
+        "name": "0.5.5",
+        "tag": "v0.5.5",
+        "hash": "af52054af83dba712f8f86b72d6aa94cecd453d7e337caf94f8742fc9d69ee3d",
+        "created": "2026-11-15T02:06:20+00:00",
+        "github_hash": "af52054af83dba712f8f86b72d6aa94cecd453d7e337caf94f8742fc9d69ee3d"
+      },
+      {
+        "name": "0.5.4",
+        "tag": "v0.5.4",
+        "hash": "7fda6a7fdaafb8a0cc404760ccefc940d0cc2ce97d4374c3d17b266d415e09a6",
+        "created": "2026-11-15T00:28:06+00:00",
+        "github_hash": "7fda6a7fdaafb8a0cc404760ccefc940d0cc2ce97d4374c3d17b266d415e09a6"
+      },
+      {
+        "name": "0.5.3",
+        "tag": "v0.5.3",
+        "hash": "842dcb75ecf68873ac28554bceeddeb19ff860dc3b809a25d7292e8460364b2f",
+        "created": "2026-11-14T04:50:52+00:00",
+        "github_hash": "527051b258a8b75dde8d01271a15d3457617c267faa23d9026cdf743be0ff459"
+      }
+    ],
+    "author": "soullink9",
+    "description": "Download games from your RomM server into EmuDeck, and sync saves and save states back.",
+    "tags": [
+      "romm",
+      "emudeck"
+    ],
+    "repository": "soullink9/Decky-RomM_Deck",
+    "asset": "romm-deck.zip",
+    "icon": "assets/brand/icon@2x.png"
+  }
+]
